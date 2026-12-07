@@ -2,13 +2,15 @@
 // ground first, then drawn as sprite stacking draws them, in 2D, at one art pixel a pixel: each slice turned and squashed
 // as the camera sees the ground, lifted by under one pixel over the one under it (so that the sides are whole, never
 // striped), the finished stack outlined once; then shown, scaled up without smoothing, on a sprite facing the camera.
+// Its axes on screen are the camera's own projection of the stack's axes at its ground point: it stands as a model
+// there would, seen from any height and side.
 // A stack's own frame: its front (the model's y), its right (its x), its up (its z).
 import * as THREE from 'three';
 
 export const PX = 0.07;    // a model's pixel, in the world's units (the catalogue's cars 2.2 long)
 const OUTLINE = [24, 22, 30];
-const SQUASH = 0.6;        // the least squash drawn (the sine of the camera's height over the ground): lower, a slice is
-                           // under a pixel high and thin parts (a trunk) vanish; seen lower, a stack is drawn as from there
+const FINE = 4;            // the most art pixels a model's pixel, drawn finer as the camera grazes the ground (so that
+                           // no slice is under a pixel high: thin parts, a trunk, never vanish)
 
 // a .vox file's first model: its size (x, y, z), its voxels (x, y, z, colour index each) and its palette (RGBA)
 function readVox(buf) {
@@ -40,26 +42,34 @@ function slicesOf({ size: [X, Y, Z], voxels, palette }) {
 
 // a stack drawn into a square canvas of side W, its axes as the camera sees them: F, S, N, the screen's offsets (x right,
 // y down, in art pixels) of a pixel forward, to the right, up; the ground's middle where the box's middle falls at the
-// canvas's. Then outlined: every empty pixel beside a full one. Returns the ground's middle, in the canvas.
-function draw(g, stack, W, F, S, N) {
-  const [X, Y, Z] = stack.size, ox = W / 2 - (N[0] * Z) / 2, oy = W / 2 - (N[1] * Z) / 2;
+// canvas's. A slice lifted by over a pixel is drawn again in between. Then outlined: every empty pixel within `thick` of
+// a full one. Returns the ground's middle, in the canvas.
+function draw(g, stack, W, F, S, N, thick = 1) {
+  const [X, Y, Z] = stack.size, ox = W / 2 - (N[0] * Z) / 2, oy = W / 2 - (N[1] * Z) / 2, steps = Math.max(1, Math.ceil(Math.hypot(...N)));
   g.setTransform(1, 0, 0, 1, 0, 0);
   g.clearRect(0, 0, W, W);
   g.imageSmoothingEnabled = false;
-  for (let z = 0; z < Z; z++) {
+  for (let t = 0; t < Z * steps; t++) {
+    const z = t / steps;
     g.setTransform(F[0], F[1], S[0], S[1], Math.round(ox + z * N[0]), Math.round(oy + z * N[1]));
-    g.drawImage(stack.canvas, z * Y, 0, Y, X, -Y / 2, -X / 2, Y, X);
+    g.drawImage(stack.canvas, Math.floor(z) * Y, 0, Y, X, -Y / 2, -X / 2, Y, X);
   }
   g.setTransform(1, 0, 0, 1, 0, 0);
-  const img = g.getImageData(0, 0, W, W), a = img.data, full = new Uint8Array(W * W);
+  const img = g.getImageData(0, 0, W, W), a = img.data;
+  let full = new Uint8Array(W * W);
   for (let i = 0; i < W * W; i++) full[i] = a[i * 4 + 3] >= 128;
-  for (let y = 0; y < W; y++) {
-    for (let x = 0; x < W; x++) {
-      const i = y * W + x;
-      if (full[i]) { a[i * 4 + 3] = 255; continue; }
-      const near = (x > 0 && full[i - 1]) || (x < W - 1 && full[i + 1]) || (y > 0 && full[i - W]) || (y < W - 1 && full[i + W]);
-      a.set(near ? [...OUTLINE, 255] : [0, 0, 0, 0], i * 4);
+  const solid = full.slice();
+  // (the outline: the full pixels grown by one, thick times)
+  for (let k = 0; k < thick; k++) {
+    const grown = full.slice();
+    for (let i = 0; i < W * W; i++) {
+      const x = i % W;
+      if (!full[i]) grown[i] = (x > 0 && full[i - 1]) || (x < W - 1 && full[i + 1]) || full[i - W] || full[i + W] ? 1 : 0;
     }
+    full = grown;
+  }
+  for (let i = 0; i < W * W; i++) {
+    if (solid[i]) a[i * 4 + 3] = 255; else a.set(full[i] ? [...OUTLINE, 255] : [0, 0, 0, 0], i * 4);
   }
   g.putImageData(img, 0, 0);
   return [ox, oy];
@@ -78,15 +88,15 @@ export async function loadStack(name, url) {
 // whose ground point is under the globe's horizon is hidden.
 export const STACKS_ORDER = 1e6;   // (sprites' draw order: over the ground, its things under this)
 export function stackView(stack) {
-  const [X, Y, Z] = stack.size, W = sideOf(Math.hypot(X, Y, Z));
-  const canvas = document.createElement('canvas'); canvas.width = canvas.height = W;
+  const [X, Y, Z] = stack.size, D = Math.hypot(X, Y, Z);
+  const canvas = document.createElement('canvas');
   const g = canvas.getContext('2d', { willReadFrequently: true });
   const map = new THREE.CanvasTexture(canvas);
   map.magFilter = map.minFilter = THREE.NearestFilter; map.colorSpace = THREE.SRGBColorSpace; map.generateMipmaps = false;
   const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map, alphaTest: 0.5, depthTest: false, depthWrite: false }));
   const at = new THREE.Vector3(), front = new THREE.Vector3(), up = new THREE.Vector3();
-  const R = new THREE.Vector3(), U = new THREE.Vector3(), cam = new THREE.Vector3(), toCam = new THREE.Vector3();
-  let key = '', ground = [W / 2, W / 2];
+  const cam = new THREE.Vector3(), toCam = new THREE.Vector3(), a0 = new THREE.Vector3(), q = new THREE.Vector3();
+  let key = '', ground = [0, 0], W = 1, fine = 1;
   return {
     sprite,
     pose(p, f, n) { at.copy(p); front.copy(f); up.copy(n); },
@@ -95,21 +105,28 @@ export function stackView(stack) {
       toCam.copy(cam).sub(at);
       sprite.visible = toCam.dot(up) > 0;     // (its ground turned toward the camera)
       if (!sprite.visible) return;
-      R.setFromMatrixColumn(camera.matrixWorld, 0); U.setFromMatrixColumn(camera.matrixWorld, 1);
-      // the ground as the camera sees it: its right (the screen's right laid on it) and its far way; squashed by the
-      // camera's height over it, at least SQUASH; then turned as the screen shows the ground's right
-      const right = R.clone().addScaledVector(up, -R.dot(up)).normalize(), away = up.clone().cross(right);
-      const sq = Math.max(SQUASH, toCam.dot(up) / toCam.length()), lift = Math.sqrt(1 - sq * sq);
-      const roll = Math.atan2(-right.dot(U), right.dot(R)), c = Math.cos(roll), s = Math.sin(roll);
-      const turn = ([x, y]) => [x * c - y * s, x * s + y * c];
-      const ground2d = (v) => turn([v.dot(right), -v.dot(away) * sq]);
-      const F = ground2d(front), S = ground2d(front.clone().cross(up)), N = turn([0, -lift]);
-      const k = [...F, ...S, ...N].map((x) => Math.round(x * 2 * Math.max(X, Y, Z))).join();
-      if (k !== key) { key = k; ground = draw(g, stack, W, F, S, N); map.needsUpdate = true; }
+      // a model's pixel along an axis, as the camera projects it at the ground point, in the sprite's plane (facing the
+      // screen, at the ground point's depth), in model pixels; y down
+      const depth = -q.copy(at).applyMatrix4(camera.matrixWorldInverse).z;
+      const h = depth * Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2), w = h * camera.aspect;
+      a0.copy(at).project(camera);
+      const axis = (v) => { q.copy(at).addScaledVector(v, PX).project(camera); return [((q.x - a0.x) * w) / PX, (-(q.y - a0.y) * h) / PX]; };
+      let F = axis(front), S = axis(front.clone().cross(up)), N = axis(up);
+      // drawn finer as the ground is seen flatter: its narrowest way over a model's pixel at least one art pixel
+      const narrow = Math.abs(F[0] * S[1] - F[1] * S[0]) / Math.max(Math.hypot(...F), Math.hypot(...S));
+      const f = Math.min(FINE, Math.max(1, Math.ceil(1 / narrow)));
+      [F, S, N] = [F, S, N].map(([x, y]) => [x * f, y * f]);
+      const k = [f, ...F, ...S, ...N].map((x) => Math.round(x * 2 * Math.max(X, Y, Z))).join();
+      if (k !== key) {
+        key = k;
+        if (f !== fine || W === 1) { fine = f; W = canvas.width = canvas.height = sideOf(D * f + 2 * f); map.dispose(); }
+        ground = draw(g, stack, W, F, S, N, fine);
+        map.needsUpdate = true;
+      }
       // the sprite's anchor at the ground's middle
       sprite.center.set(ground[0] / W, 1 - ground[1] / W);
       sprite.position.copy(at);
-      sprite.scale.setScalar(W * PX);
+      sprite.scale.setScalar((W * PX) / fine);
       sprite.renderOrder = STACKS_ORDER - toCam.length();
     },
   };
