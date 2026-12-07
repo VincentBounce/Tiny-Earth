@@ -1,6 +1,7 @@
 // Tiny Earth: a toy globe, its great cities far bigger than they are, joined by highways, driven round in a car.
-//   ?at=City: the car starts there (Paris by default)
+//   ?at=City: Drive there at once (else the globe)
 import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { loadEarth } from './earth.js';
 import { CITIES, SPAN, buildCities, entries, near } from './cities.js';
 import { buildRoads } from './roads.js';
@@ -37,15 +38,48 @@ models.set('veh_car1', await loadModel('veh_car1', 'assets/mmmm/veh_car1.vox'));
 scene.add(buildCities(earth, models, R, roads.ways));
 const car = makeCar(earth, roads, R, models.get('veh_car1'));
 scene.add(car.group);
-// the car coming into the link's city by its first way in, facing its square
-const asked = new URLSearchParams(location.search).get('at'), city = CITIES[asked] ? asked : 'Paris';
-const middle = roads.start(city), from = near(middle, entries(roads.ways, city)[0], 12, R);
-car.put(from, middle.clone().sub(from));
+// ── the two views ────────────────────────────────────────────
+// the globe: turned with the mouse, each city's name on it; a click on one drives there. Drive: the car, a chase camera;
+// Escape or M back to the globe
+const controls = new OrbitControls(camera, renderer.domElement);
+Object.assign(controls, { enableDamping: true, enablePan: false, minDistance: R * 1.08, maxDistance: R * 4, rotateSpeed: 0.4 });
+const labels = Object.keys(CITIES).map((name) => {
+  const b = document.createElement('button');
+  b.className = 'city'; b.textContent = name; b.title = 'Drive into ' + name;
+  b.onclick = () => drive(name);
+  document.getElementById('labels').appendChild(b);
+  return { b, at: roads.start(name) };
+});
+const hint = document.getElementById('hint');
+let view = 'globe';
+function setView(v) {
+  view = v;
+  controls.enabled = v === 'globe';
+  document.getElementById('labels').hidden = v !== 'globe';
+  hint.textContent = v === 'globe' ? 'Drag to turn the globe · wheel to zoom · click a city to drive there'
+    : 'Arrows or WASD to drive · fast on the highways, slow off them · Escape for the globe';
+  camera.near = v === 'globe' ? 5 : 0.3; camera.updateProjectionMatrix();
+}
+// the car coming into a city by its first way in, facing its square
+function drive(name) {
+  const middle = roads.start(name), from = near(middle, entries(roads.ways, name)[0], 12, R);
+  car.put(from, middle.clone().sub(from));
+  setView('drive');
+  chase(1);
+}
+function globe() {
+  camera.up.set(0, 1, 0);
+  camera.position.copy(car.p).multiplyScalar(R * 2.4);
+  setView('globe');
+}
 
 // ── the keys, the frame ──────────────────────────────────────
 const KEYS = { ArrowUp: 'up', KeyW: 'up', ArrowDown: 'down', KeyS: 'down', ArrowLeft: 'left', KeyA: 'left', ArrowRight: 'right', KeyD: 'right' };
 const held = {};
-addEventListener('keydown', (e) => { if (KEYS[e.code]) { held[KEYS[e.code]] = true; e.preventDefault(); } });
+addEventListener('keydown', (e) => {
+  if (KEYS[e.code]) { held[KEYS[e.code]] = true; e.preventDefault(); }
+  if ((e.code === 'Escape' || e.code === 'KeyM') && view === 'drive') globe();
+});
 addEventListener('keyup', (e) => { if (KEYS[e.code]) held[KEYS[e.code]] = false; });
 function layout() {
   renderer.setSize(innerWidth, innerHeight);
@@ -61,12 +95,24 @@ function chase(k) {
   camera.up.lerp(car.p, k).normalize();
   camera.lookAt(at.addScaledVector(car.h, AHEAD));
 }
-chase(1);
+// each city's name where the city is, on the globe's side toward the camera
+const v = new THREE.Vector3();
+function placeLabels() {
+  const eye = camera.position.clone().normalize();
+  for (const { b, at } of labels) {
+    v.copy(at).multiplyScalar(R + 2).project(camera);
+    b.hidden = at.dot(eye) < 0.25;
+    b.style.transform = `translate(-50%, -100%) translate(${((v.x + 1) / 2) * innerWidth}px, ${((1 - v.y) / 2) * innerHeight - 6}px)`;
+  }
+}
+// (?at=City: Drive there at once)
+const asked = new URLSearchParams(location.search).get('at');
+if (CITIES[asked]) drive(asked); else { car.put(roads.start('Paris'), new THREE.Vector3(1, 0, 0)); globe(); camera.position.copy(roads.start('Paris')).multiplyScalar(R * 2.4); }
 const clock = new THREE.Clock();
 renderer.setAnimationLoop(() => {
   const dt = Math.min(clock.getDelta(), 0.05);
-  car.update(dt, held);
-  chase(1 - Math.exp(-dt * 5));
+  if (view === 'drive') { car.update(dt, held); chase(1 - Math.exp(-dt * 5)); }
+  else { controls.update(); placeLabels(); }
   renderer.render(scene, camera);
 });
-window.tinyEarth = { THREE, scene, camera, earth, roads, car, models, R, held };
+window.tinyEarth = { THREE, scene, camera, earth, roads, car, models, R, held, drive, globe };
