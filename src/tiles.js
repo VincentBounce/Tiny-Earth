@@ -2,7 +2,6 @@
 // the 12 pentagons are rocks, where no road goes.
 import * as THREE from 'three';
 
-const INSET = 0.95;     // a tile's top, toward its middle: a thin crack between tiles
 const BASE = -3;        // the tiles' feet, under the sea
 const KIND = {
   sea: { color: 0x2f6fa3, height: -0.7 },
@@ -42,7 +41,7 @@ export function buildTiles(cells, R) {
     cell.height = KIND[cell.kind].height;
     c.setHex(KIND[cell.kind].color).offsetHSL(0, 0, (hash(cell.id, 1, 2) - 0.5) * 0.04);
     side.copy(c).multiplyScalar(0.62);
-    const top = R + cell.height, rim = cell.corners.map((v) => cell.center.clone().lerp(v, INSET).normalize());
+    const top = R + cell.height, rim = cell.corners;
     rim.forEach((v, k) => {
       const w = rim[(k + 1) % rim.length];
       put(cell.center, top, c); put(v, top, c); put(w, top, c);
@@ -55,7 +54,5 @@ export function buildTiles(cells, R) {
   g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
   g.computeVertexNormals();
   const mesh = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: true, roughness: 0.9 }));
-  // the globe under the tiles, seen through their cracks
-  mesh.add(new THREE.Mesh(new THREE.IcosahedronGeometry(R + BASE + 0.5, 12), new THREE.MeshStandardMaterial({ color: 0x23262c, roughness: 1 })));
   return mesh;
 }
