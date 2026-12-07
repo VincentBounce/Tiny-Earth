@@ -58,9 +58,10 @@ export const MATERIAL = new THREE.MeshLambertMaterial({ vertexColors: true });
 
 // a model loaded from its file: { name, size (in voxels), geometry }
 export async function loadModel(name, url) {
-  const vox = readVox(await (await fetch(url)).arrayBuffer());
-  return { name, size: vox.size, geometry: geometryOf(vox) };
+  return modelOf(name, readVox(await (await fetch(url)).arrayBuffer()));
 }
+// a model from a .vox's content: { size, voxels, palette }
+export const modelOf = (name, vox) => ({ name, size: vox.size, geometry: geometryOf(vox) });
 
 // a copy of a model in the world: a mesh, posed at a ground point with a front and an up
 export function modelMesh(model, material = MATERIAL) {

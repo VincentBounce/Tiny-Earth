@@ -3,7 +3,8 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { hexSphere } from './hexsphere.js';
 import { buildTiles } from './tiles.js';
-import { loadLand } from './earth.js';
+import { fromLonLat, loadLand } from './earth.js';
+import { landmarks, placeCities } from './landmarks.js';
 import { makeRoads } from './roads.js';
 import { makeCar } from './car.js';
 import { CATALOGUE, loadCatalogue, makeProps } from './props.js';
@@ -11,7 +12,7 @@ import { thumbnail } from './model.js';
 import { button, tabs } from './ui.js';
 
 const R = 100;           // the globe's radius
-const F = 16;            // the icosahedron's faces cut into F × F: 10 F² + 2 tiles
+const F = 23;            // the icosahedron's faces cut into F × F: 10 F² + 2 tiles
 
 // ── renderer, scene, camera ──────────────────────────────────
 const renderer = new THREE.WebGLRenderer({ antialias: true });
@@ -23,6 +24,8 @@ const scene = new THREE.Scene();
 scene.background = new THREE.Color(0x0b0e1a);
 const camera = new THREE.PerspectiveCamera(40, 1, 1, R * 10);
 camera.position.set(0, R * 0.9, R * 2.6);
+// ?at=lon,lat: Drive from the free land tile nearest that place, facing it
+const at = new URLSearchParams(location.search).get('at'), spot = at && fromLonLat(...at.split(',').map(Number));
 scene.add(camera);
 // the left button lays roads: the right one turns the globe, the wheel zooms
 const controls = new OrbitControls(camera, renderer.domElement);
@@ -43,17 +46,19 @@ const roads = makeRoads(cells, R);
 scene.add(roads.mesh);
 roads.load();
 const models = await loadCatalogue();
+for (const m of landmarks()) models.set(m.name, m);
 const props = makeProps(cells, R, models);
 scene.add(props.group);
 props.load();
+placeCities(cells, props);
 const car = makeCar(cells, roads, R, models.get('veh_car1'));
 scene.add(car.group);
-// the car set on the first road, else on the land tile nearest the camera's view
+// the car set near the place of the link (?at), else on the first road, else on the free land tile nearest the camera's view
 function placeCar() {
-  const s = roads.start();
+  const s = !spot && roads.start();
   if (s) return car.place(s.cell, s.at, s.way);
-  const at = cells.filter((c) => c.kind !== 'sea' && !c.pent).reduce((a, b) => (b.center.dot(camera.position) > a.center.dot(camera.position) ? b : a));
-  car.place(at, at.center, cells[at.nb[0]].center);
+  const to = spot || camera.position, from = cells.filter((c) => props.allowed(c) && !props.has(c.id)).reduce((a, b) => (b.center.dot(to) > a.center.dot(to) ? b : a));
+  car.place(from, from.center, spot ? spot.clone().sub(from.center) : cells[from.nb[0]].center);
 }
 placeCar();
 
@@ -99,7 +104,7 @@ function setMode(v) {
   palette.hidden = mode !== 'place';
   hint.textContent = HINTS[mode];
 }
-tabs(bar, [
+const modes = tabs(bar, [
   { value: 'draw', label: 'Draw', title: 'Drag from tile to tile to lay a road' },
   { value: 'erase', label: 'Erase', title: 'Drag over roads to take them off; a click clears a tile, its object too' },
   { value: 'place', label: 'Place', title: 'Set objects on tiles, one a tile' },
@@ -177,4 +182,5 @@ renderer.setAnimationLoop(() => {
   }
   renderer.render(scene, camera);
 });
+if (spot) { modes.set('drive'); setMode('drive'); }
 window.hexWorld = { THREE, scene, camera, cells, roads, props, models, car, R, setMode, held };

@@ -5,7 +5,7 @@ import * as THREE from 'three';
 
 const LIFT = 0.18;       // the road over the ground (land at R; over the sea, a bridge)
 const STEPS = 14;        // a curve's points
-const KEY = 'hexworld.roads';
+const KEY = 'hexworld.roads';   // (and the count of cells: another count, other ids)
 
 export function makeRoads(cells, R) {
   const links = cells.map(() => new Set());
@@ -61,7 +61,7 @@ export function makeRoads(cells, R) {
       mesh.geometry.computeVertexNormals();
     }
   }
-  const save = () => localStorage.setItem(KEY, JSON.stringify(cells.flatMap((c) => [...links[c.id]].filter((k) => c.id < c.nb[k]).map((k) => [c.id, c.nb[k]]))));
+  const save = () => localStorage.setItem(`${KEY}.${cells.length}`, JSON.stringify(cells.flatMap((c) => [...links[c.id]].filter((k) => c.id < c.nb[k]).map((k) => [c.id, c.nb[k]]))));
 
   // a link between two neighbours (no road on a rock); true when it changed
   function link(a, b, on) {
@@ -92,7 +92,7 @@ export function makeRoads(cells, R) {
     clearCell(a) { if ([...links[a]].map((k) => link(a, cells[a].nb[k], false)).some(Boolean)) { rebuild(); save(); } },
     clear() { links.forEach((s) => s.clear()); rebuild(); save(); },
     load() {
-      for (const [a, b] of JSON.parse(localStorage.getItem(KEY) || '[]')) link(a, b, true);
+      for (const [a, b] of JSON.parse(localStorage.getItem(`${KEY}.${cells.length}`) || '[]')) link(a, b, true);
       rebuild();
     },
   };

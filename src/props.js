@@ -4,7 +4,7 @@ import * as THREE from 'three';
 import { tangentFrame } from './hexsphere.js';
 import { loadModel, modelMesh, pose, MATERIAL } from './model.js';
 
-const KEY = 'hexworld.props';
+const KEY = 'hexworld.props';   // (and the count of cells: another count, other ids)
 // the catalogue, by group: its files' names in assets/mmmm
 export const CATALOGUE = {
   Trees: ['obj_tree1', 'obj_tree1a', 'obj_tree1b', 'obj_tree1c', 'obj_tree2', 'obj_tree2a', 'obj_tree2b', 'obj_tree2c', 'obj_tree3', 'obj_tree4'],
@@ -30,7 +30,7 @@ export function makeProps(cells, R, models) {
     const { east, north } = tangentFrame(cell.center), a = (turn * Math.PI) / 3;
     pose(mesh, cell.center.clone().multiplyScalar(R + Math.max(cell.height, 0)), east.multiplyScalar(Math.cos(a)).addScaledVector(north, Math.sin(a)), cell.center);
   }
-  const save = () => localStorage.setItem(KEY, JSON.stringify([...placed].map(([id, p]) => [id, p.name, p.turn])));
+  const save = () => localStorage.setItem(`${KEY}.${cells.length}`, JSON.stringify([...placed].map(([id, p]) => [id, p.name, p.turn])));
   const allowed = (cell) => !cell.pent && cell.kind !== 'sea';
   function put(id, name, turn) {
     remove(id, false);
@@ -57,8 +57,9 @@ export function makeProps(cells, R, models) {
     group, allowed,
     place(cell, name, turn) { if (allowed(cell)) { put(cell.id, name, turn); save(); } },
     remove,
+    has: (id) => placed.has(id),
     clear() { for (const id of [...placed.keys()]) remove(id, false); save(); },
-    load() { for (const [id, name, turn] of JSON.parse(localStorage.getItem(KEY) || '[]')) if (models.has(name)) put(id, name, turn); },
+    load() { for (const [id, name, turn] of JSON.parse(localStorage.getItem(`${KEY}.${cells.length}`) || '[]')) if (models.has(name)) put(id, name, turn); },
     // the ghost on a cell (null: hidden)
     showGhost(cell, name, turn) {
       ghost = cell && allowed(cell) ? ghostOf(name) : null;
