@@ -9,6 +9,7 @@ const KEY = 'hexworld.roads';
 
 export function makeRoads(cells, R) {
   const links = cells.map(() => new Set());
+  const paths = cells.map(() => []);     // each cell's road curves, as drawn (points on the unit sphere)
   const edgeLength = cells.find((c) => !c.pent).corners[0].distanceTo(cells.find((c) => !c.pent).corners[1]) * R;
   const WIDTH = edgeLength * 0.6;
   const road = new THREE.Mesh(new THREE.BufferGeometry(), new THREE.MeshStandardMaterial({ color: 0x3b3e46, roughness: 0.85 }));
@@ -38,10 +39,10 @@ export function makeRoads(cells, R) {
     const asphalt = [], lines = [];
     cells.forEach((cell, id) => {
       const edges = [...links[id]].sort((a, b) => a - b);
-      const paths = edges.length === 2
+      paths[id] = edges.length === 2
         ? [curve(edgeMiddle(cell, edges[0]), cell.center, edgeMiddle(cell, edges[1]))]
         : edges.map((k) => curve(edgeMiddle(cell, k), cell.center, cell.center));
-      for (const p of paths) {
+      for (const p of paths[id]) {
         ribbon(asphalt, p, WIDTH, R + LIFT, false);
         ribbon(lines, p, WIDTH * 0.07, R + LIFT + 0.02, true);
       }
@@ -65,6 +66,19 @@ export function makeRoads(cells, R) {
   }
   return {
     mesh: road,
+    LIFT,
+    // whether a point (on the unit sphere) of a cell is on its road: within half the road's width of a curve's point
+    onRoad(id, p) {
+      const reach = (WIDTH / 2 / R) ** 2;
+      return paths[id].some((curve) => curve.some((q) => q.distanceToSquared(p) < reach));
+    },
+    // a place on the first road: its cell, a point on its curve and the curve's way there (null without any road)
+    start() {
+      const id = links.findIndex((s) => s.size > 0);
+      if (id < 0) return null;
+      const c = paths[id][0], i = STEPS >> 1;
+      return { cell: cells[id], at: c[i], way: c[i + 1].clone().sub(c[i - 1]) };
+    },
     // a stroke from cell a to its neighbour b: laid (on) or taken off
     stroke(a, b, on) { if (link(a, b, on)) { rebuild(); save(); } },
     // every road of a cell taken off

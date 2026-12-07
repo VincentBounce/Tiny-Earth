@@ -4,6 +4,7 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { hexSphere } from './hexsphere.js';
 import { buildTiles } from './tiles.js';
 import { makeRoads } from './roads.js';
+import { makeCar } from './car.js';
 import { button, tabs } from './ui.js';
 
 const R = 100;           // the globe's radius
@@ -38,6 +39,16 @@ scene.add(buildTiles(cells, R));
 const roads = makeRoads(cells, R);
 scene.add(roads.mesh);
 roads.load();
+const car = makeCar(cells, roads, R);
+scene.add(car.group);
+// the car set on the first road, else on the land tile nearest the camera's view
+function placeCar() {
+  const s = roads.start();
+  if (s) return car.place(s.cell, s.at, s.way);
+  const at = cells.filter((c) => c.kind !== 'sea' && !c.pent).reduce((a, b) => (b.center.dot(camera.position) > a.center.dot(camera.position) ? b : a));
+  car.place(at, at.center, cells[at.nb[0]].center);
+}
+placeCar();
 
 // the tile under the pointer: where the ray meets the globe, then the tile whose middle is nearest
 const raycaster = new THREE.Raycaster(), globe = new THREE.Sphere(new THREE.Vector3(), R), hit = new THREE.Vector3();
@@ -61,22 +72,44 @@ function showOutline(cell) {
   outline.material.color.set(cell.pent ? 0xff6a5a : 0xffffff);
 }
 
-// ── the editor: Draw lays a road from tile to tile, Erase takes it off ──
+// ── the modes: Draw lays a road from tile to tile, Erase takes it off, Drive takes the wheel ──
 let mode = 'draw', last = null, down = false;
-const bar = document.getElementById('bar');
+const bar = document.getElementById('bar'), hint = document.getElementById('hint');
+const HINTS = {
+  draw: 'Drag on the globe to lay a road · right-drag to turn the globe · wheel to zoom',
+  erase: 'Drag over a road to take it off · click a tile to clear it · right-drag to turn the globe',
+  drive: 'Arrows or WASD to drive · fast on the road, slow off it',
+};
+function setMode(v) {
+  if (v === 'drive') placeCar();
+  else if (mode === 'drive') { camera.up.set(0, 1, 0); camera.position.setLength(R * 2.2); }
+  mode = v;
+  controls.enabled = mode !== 'drive';
+  outline.visible = false;
+  hint.textContent = HINTS[mode];
+}
 tabs(bar, [
   { value: 'draw', label: 'Draw', title: 'Drag from tile to tile to lay a road' },
   { value: 'erase', label: 'Erase', title: 'Drag over roads to take them off; a click clears a tile' },
-], mode, (v) => { mode = v; });
+  { value: 'drive', label: 'Drive', title: 'Drive the car, from the first road' },
+], mode, setMode);
 button(bar, 'Clear', 'Every road taken off', () => roads.clear());
+hint.textContent = HINTS[mode];
+
+// the keys held, for the car
+const KEYS = { ArrowUp: 'up', KeyW: 'up', ArrowDown: 'down', KeyS: 'down', ArrowLeft: 'left', KeyA: 'left', ArrowRight: 'right', KeyD: 'right' };
+const held = {};
+addEventListener('keydown', (e) => { if (KEYS[e.code]) { held[KEYS[e.code]] = true; e.preventDefault(); } });
+addEventListener('keyup', (e) => { if (KEYS[e.code]) held[KEYS[e.code]] = false; });
 
 const canvas = renderer.domElement;
 canvas.addEventListener('pointerdown', (e) => {
-  if (e.button !== 0) return;
+  if (e.button !== 0 || mode === 'drive') return;
   down = true; last = cellAt(e);
   if (last && mode === 'erase') roads.clearCell(last.id);
 });
 canvas.addEventListener('pointermove', (e) => {
+  if (mode === 'drive') return;
   const cell = cellAt(e);
   showOutline(cell);
   if (!down || !cell || !last) return;
@@ -97,9 +130,22 @@ function layout() {
 }
 layout();
 addEventListener('resize', layout);
+// the chase camera: behind the car and over it, looking a little ahead
+const BEHIND = 9, OVER = 6, AHEAD = 3;
+function chase(dt) {
+  const k = 1 - Math.exp(-dt * 5), at = car.p.clone().multiplyScalar(R);
+  camera.position.lerp(at.clone().addScaledVector(car.p, OVER).addScaledVector(car.h, -BEHIND), k);
+  camera.up.lerp(car.p, k).normalize();
+  camera.lookAt(at.addScaledVector(car.h, AHEAD));
+}
+const clock = new THREE.Clock();
 renderer.setAnimationLoop(() => {
-  controls.rotateSpeed = 0.25 + 0.75 * Math.min(1, (camera.position.length() - R) / (R * 2));
-  controls.update();
+  const dt = Math.min(clock.getDelta(), 0.05);
+  if (mode === 'drive') { car.update(dt, held); chase(dt); }
+  else {
+    controls.rotateSpeed = 0.25 + 0.75 * Math.min(1, (camera.position.length() - R) / (R * 2));
+    controls.update();
+  }
   renderer.render(scene, camera);
 });
-window.hexWorld = { THREE, scene, camera, cells, roads, R };
+window.hexWorld = { THREE, scene, camera, cells, roads, car, R, setMode, held };
