@@ -5,6 +5,8 @@ import { hexSphere } from './hexsphere.js';
 import { buildTiles } from './tiles.js';
 import { makeRoads } from './roads.js';
 import { makeCar } from './car.js';
+import { CATALOGUE, loadCatalogue, makeProps } from './props.js';
+import { thumbnail } from './stack.js';
 import { button, tabs } from './ui.js';
 
 const R = 100;           // the globe's radius
@@ -39,7 +41,11 @@ scene.add(buildTiles(cells, R));
 const roads = makeRoads(cells, R);
 scene.add(roads.mesh);
 roads.load();
-const car = makeCar(cells, roads, R);
+const stacks = await loadCatalogue();
+const props = makeProps(cells, R, stacks);
+scene.add(props.group);
+props.load();
+const car = makeCar(cells, roads, R, stacks.get('veh_car1'));
 scene.add(car.group);
 // the car set on the first road, else on the land tile nearest the camera's view
 function placeCar() {
@@ -72,12 +78,14 @@ function showOutline(cell) {
   outline.material.color.set(cell.pent ? 0xff6a5a : 0xffffff);
 }
 
-// ── the modes: Draw lays a road from tile to tile, Erase takes it off, Drive takes the wheel ──
-let mode = 'draw', last = null, down = false;
-const bar = document.getElementById('bar'), hint = document.getElementById('hint');
+// ── the modes: Draw lays a road from tile to tile, Erase takes roads and objects off, Place sets objects, Drive takes
+// the wheel ──
+let mode = 'draw', last = null, down = false, hovered = null;
+const bar = document.getElementById('bar'), hint = document.getElementById('hint'), palette = document.getElementById('palette');
 const HINTS = {
   draw: 'Drag on the globe to lay a road · right-drag to turn the globe · wheel to zoom',
   erase: 'Drag over a road to take it off · click a tile to clear it · right-drag to turn the globe',
+  place: 'Click a tile to set the object · R to turn it · right-drag to turn the globe',
   drive: 'Arrows or WASD to drive · fast on the road, slow off it',
 };
 function setMode(v) {
@@ -86,37 +94,57 @@ function setMode(v) {
   mode = v;
   controls.enabled = mode !== 'drive';
   outline.visible = false;
+  props.showGhost(null);
+  palette.hidden = mode !== 'place';
   hint.textContent = HINTS[mode];
 }
 tabs(bar, [
   { value: 'draw', label: 'Draw', title: 'Drag from tile to tile to lay a road' },
-  { value: 'erase', label: 'Erase', title: 'Drag over roads to take them off; a click clears a tile' },
+  { value: 'erase', label: 'Erase', title: 'Drag over roads to take them off; a click clears a tile, its object too' },
+  { value: 'place', label: 'Place', title: 'Set objects on tiles, one a tile' },
   { value: 'drive', label: 'Drive', title: 'Drive the car, from the first road' },
 ], mode, setMode);
-button(bar, 'Clear', 'Every road taken off', () => roads.clear());
+button(bar, 'Clear', 'Every road and object taken off', () => { roads.clear(); props.clear(); });
 hint.textContent = HINTS[mode];
+
+// the palette: the catalogue's groups, then the chosen group's objects, each its picture
+let chosen = CATALOGUE.Trees[0], turn = 0;
+const groups = Object.keys(CATALOGUE), rows = {};
+tabs(palette, groups.map((g) => ({ value: g, label: g, title: CATALOGUE[g].length + ' objects' })), groups[0],
+  (g) => { for (const k of groups) rows[k].el.hidden = k !== g; });
+for (const g of groups) {
+  rows[g] = tabs(palette, CATALOGUE[g].map((n) => ({ value: n, label: thumbnail(stacks.get(n)), title: n.replace(/^[a-z]+_/, '') })), chosen,
+    (n) => { chosen = n; for (const k of groups) rows[k].set(n); });
+  rows[g].el.hidden = g !== groups[0];
+}
 
 // the keys held, for the car
 const KEYS = { ArrowUp: 'up', KeyW: 'up', ArrowDown: 'down', KeyS: 'down', ArrowLeft: 'left', KeyA: 'left', ArrowRight: 'right', KeyD: 'right' };
 const held = {};
-addEventListener('keydown', (e) => { if (KEYS[e.code]) { held[KEYS[e.code]] = true; e.preventDefault(); } });
+addEventListener('keydown', (e) => {
+  if (KEYS[e.code]) { held[KEYS[e.code]] = true; e.preventDefault(); }
+  if (e.code === 'KeyR' && mode === 'place') { turn = (turn + 1) % 6; props.showGhost(hovered, chosen, turn); }
+});
 addEventListener('keyup', (e) => { if (KEYS[e.code]) held[KEYS[e.code]] = false; });
 
 const canvas = renderer.domElement;
 canvas.addEventListener('pointerdown', (e) => {
   if (e.button !== 0 || mode === 'drive') return;
   down = true; last = cellAt(e);
-  if (last && mode === 'erase') roads.clearCell(last.id);
+  if (last && mode === 'erase') { roads.clearCell(last.id); props.remove(last.id); }
+  if (last && mode === 'place') props.place(last, chosen, turn);
 });
 canvas.addEventListener('pointermove', (e) => {
   if (mode === 'drive') return;
-  const cell = cellAt(e);
+  const cell = (hovered = cellAt(e));
   showOutline(cell);
+  if (mode === 'place') return props.showGhost(cell, chosen, turn);
   if (!down || !cell || !last) return;
   // a fast drag skips tiles: walked through, each step to the neighbour nearest the pointer's tile
   while (last !== cell) {
     const next = cells[last.nb.reduce((a, b) => (cells[b].center.dot(cell.center) > cells[a].center.dot(cell.center) ? b : a))];
     roads.stroke(last.id, next.id, mode === 'draw');
+    if (mode === 'erase') props.remove(next.id);
     last = next;
   }
 });
@@ -148,4 +176,4 @@ renderer.setAnimationLoop(() => {
   }
   renderer.render(scene, camera);
 });
-window.hexWorld = { THREE, scene, camera, cells, roads, car, R, setMode, held };
+window.hexWorld = { THREE, scene, camera, cells, roads, props, stacks, car, R, setMode, held };
