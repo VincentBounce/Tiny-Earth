@@ -174,6 +174,9 @@ renderer.setAnimationLoop(() => {
     controls.rotateSpeed = 0.25 + 0.75 * Math.min(1, (camera.position.length() - R) / (R * 2));
     controls.update();
   }
+  camera.updateMatrixWorld();
+  car.view.update(camera);
+  props.update(camera);
   renderer.render(scene, camera);
 });
 window.hexWorld = { THREE, scene, camera, cells, roads, props, stacks, car, R, setMode, held };

@@ -2,7 +2,7 @@
 // tiles, one per tile, turned by sixths of a turn; never on the sea nor on a rock; kept in localStorage.
 import * as THREE from 'three';
 import { tangentFrame } from './hexsphere.js';
-import { loadStack } from './stack.js';
+import { loadStack, stackView } from './stack.js';
 
 const KEY = 'hexworld.props';
 // the catalogue, by group: its files' names in assets/mmmm
@@ -24,35 +24,39 @@ export async function loadCatalogue() {
 }
 
 export function makeProps(cells, R, stacks) {
-  const group = new THREE.Group(), placed = new Map();   // cell id → { name, turn, mesh }
-  // a mesh set on a cell's middle, its front turned by sixths of a turn from east
-  function setOn(mesh, cell, turn) {
+  const group = new THREE.Group(), placed = new Map();   // cell id → { name, turn, view }
+  // a view set on a cell's middle, its front turned by sixths of a turn from east
+  function setOn(view, cell, turn) {
     const { east, north } = tangentFrame(cell.center), a = (turn * Math.PI) / 3;
-    const front = east.clone().multiplyScalar(Math.cos(a)).addScaledVector(north, Math.sin(a));
-    mesh.matrixAutoUpdate = false;
-    mesh.matrix.makeBasis(front, cell.center, front.clone().cross(cell.center)).setPosition(cell.center.clone().multiplyScalar(R + Math.max(cell.height, 0)));
-    mesh.matrixWorldNeedsUpdate = true;
+    view.pose(cell.center.clone().multiplyScalar(R + Math.max(cell.height, 0)), east.multiplyScalar(Math.cos(a)).addScaledVector(north, Math.sin(a)), cell.center);
   }
   const save = () => localStorage.setItem(KEY, JSON.stringify([...placed].map(([id, p]) => [id, p.name, p.turn])));
   const allowed = (cell) => !cell.pent && cell.kind !== 'sea';
   function put(id, name, turn) {
     remove(id, false);
-    const mesh = stacks.get(name).mesh();
-    setOn(mesh, cells[id], turn);
-    group.add(mesh);
-    placed.set(id, { name, turn, mesh });
+    const view = stackView(stacks.get(name));
+    setOn(view, cells[id], turn);
+    group.add(view.sprite);
+    placed.set(id, { name, turn, view });
   }
   function remove(id, keep = true) {
     const p = placed.get(id);
     if (!p) return false;
-    group.remove(p.mesh); placed.delete(id);
+    group.remove(p.view.sprite); p.view.sprite.material.map.dispose(); placed.delete(id);
     if (keep) save();
     return true;
   }
-  // the object about to be set, seen through on the tile under the pointer
-  const ghost = new THREE.Mesh(undefined, undefined);
-  ghost.visible = false;
-  group.add(ghost);
+  // the object about to be set, seen through on the tile under the pointer: one view a stack, made when first shown
+  const ghosts = new Map();
+  let ghost = null;
+  const ghostOf = (name) => {
+    if (!ghosts.has(name)) {
+      const v = stackView(stacks.get(name));
+      Object.assign(v.sprite.material, { transparent: true, opacity: 0.55 });
+      group.add(v.sprite); ghosts.set(name, v);
+    }
+    return ghosts.get(name);
+  };
   return {
     group, allowed,
     place(cell, name, turn) { if (allowed(cell)) { put(cell.id, name, turn); save(); } },
@@ -61,12 +65,14 @@ export function makeProps(cells, R, stacks) {
     load() { for (const [id, name, turn] of JSON.parse(localStorage.getItem(KEY) || '[]')) if (stacks.has(name)) put(id, name, turn); },
     // the ghost on a cell (null: hidden)
     showGhost(cell, name, turn) {
-      ghost.visible = !!cell && allowed(cell);
-      if (!ghost.visible) return;
-      const s = stacks.get(name);
-      ghost.geometry = s.geometry;
-      if (ghost.material?.map !== s.material.map) ghost.material = Object.assign(s.material.clone(), { transparent: true, opacity: 0.55 });
-      setOn(ghost, cell, turn);
+      ghost = cell && allowed(cell) ? ghostOf(name) : null;
+      for (const v of ghosts.values()) v.sprite.visible = v === ghost;
+      if (ghost) setOn(ghost, cell, turn);
+    },
+    // every view redrawn as the camera sees it
+    update(camera) {
+      for (const p of placed.values()) p.view.update(camera);
+      ghost?.update(camera);
     },
   };
 }
