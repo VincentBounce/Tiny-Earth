@@ -1,8 +1,8 @@
-// The props: sprite stacks from the catalogue (Mini Mike's Metro Minis, by Mike Judge, CC BY 4.0: assets/mmmm) set on
+// The props: models from the catalogue (Mini Mike's Metro Minis, by Mike Judge, CC BY 4.0: assets/mmmm) set on
 // tiles, one per tile, turned by sixths of a turn; never on the sea nor on a rock; kept in localStorage.
 import * as THREE from 'three';
 import { tangentFrame } from './hexsphere.js';
-import { loadStack, stackView } from './stack.js';
+import { loadModel, modelMesh, pose, MATERIAL } from './model.js';
 
 const KEY = 'hexworld.props';
 // the catalogue, by group: its files' names in assets/mmmm
@@ -16,45 +16,41 @@ export const CATALOGUE = {
   Animals: ['mob_dog1', 'mob_cat1'],
 };
 
-// every stack of the catalogue, by name
+// every model of the catalogue, by name
 export async function loadCatalogue() {
   const names = Object.values(CATALOGUE).flat();
-  const stacks = await Promise.all(names.map((n) => loadStack(n, `assets/mmmm/${n}.vox`)));
-  return new Map(stacks.map((s) => [s.name, s]));
+  const models = await Promise.all(names.map((n) => loadModel(n, `assets/mmmm/${n}.vox`)));
+  return new Map(models.map((m) => [m.name, m]));
 }
 
-export function makeProps(cells, R, stacks) {
-  const group = new THREE.Group(), placed = new Map();   // cell id → { name, turn, view }
-  // a view set on a cell's middle, its front turned by sixths of a turn from east
-  function setOn(view, cell, turn) {
+export function makeProps(cells, R, models) {
+  const group = new THREE.Group(), placed = new Map();   // cell id → { name, turn, mesh }
+  // a mesh set on a cell's middle, its front turned by sixths of a turn from east
+  function setOn(mesh, cell, turn) {
     const { east, north } = tangentFrame(cell.center), a = (turn * Math.PI) / 3;
-    view.pose(cell.center.clone().multiplyScalar(R + Math.max(cell.height, 0)), east.multiplyScalar(Math.cos(a)).addScaledVector(north, Math.sin(a)), cell.center);
+    pose(mesh, cell.center.clone().multiplyScalar(R + Math.max(cell.height, 0)), east.multiplyScalar(Math.cos(a)).addScaledVector(north, Math.sin(a)), cell.center);
   }
   const save = () => localStorage.setItem(KEY, JSON.stringify([...placed].map(([id, p]) => [id, p.name, p.turn])));
   const allowed = (cell) => !cell.pent && cell.kind !== 'sea';
   function put(id, name, turn) {
     remove(id, false);
-    const view = stackView(stacks.get(name));
-    setOn(view, cells[id], turn);
-    group.add(view.sprite);
-    placed.set(id, { name, turn, view });
+    const mesh = modelMesh(models.get(name));
+    setOn(mesh, cells[id], turn);
+    group.add(mesh);
+    placed.set(id, { name, turn, mesh });
   }
   function remove(id, keep = true) {
     const p = placed.get(id);
     if (!p) return false;
-    group.remove(p.view.sprite); p.view.sprite.material.map.dispose(); placed.delete(id);
+    group.remove(p.mesh); placed.delete(id);
     if (keep) save();
     return true;
   }
-  // the object about to be set, seen through on the tile under the pointer: one view a stack, made when first shown
-  const ghosts = new Map();
+  // the object about to be set, seen through on the tile under the pointer: one mesh a model, made when first shown
+  const ghosts = new Map(), GHOST = Object.assign(MATERIAL.clone(), { transparent: true, opacity: 0.55 });
   let ghost = null;
   const ghostOf = (name) => {
-    if (!ghosts.has(name)) {
-      const v = stackView(stacks.get(name));
-      Object.assign(v.sprite.material, { transparent: true, opacity: 0.55 });
-      group.add(v.sprite); ghosts.set(name, v);
-    }
+    if (!ghosts.has(name)) { const m = modelMesh(models.get(name), GHOST); group.add(m); ghosts.set(name, m); }
     return ghosts.get(name);
   };
   return {
@@ -62,17 +58,12 @@ export function makeProps(cells, R, stacks) {
     place(cell, name, turn) { if (allowed(cell)) { put(cell.id, name, turn); save(); } },
     remove,
     clear() { for (const id of [...placed.keys()]) remove(id, false); save(); },
-    load() { for (const [id, name, turn] of JSON.parse(localStorage.getItem(KEY) || '[]')) if (stacks.has(name)) put(id, name, turn); },
+    load() { for (const [id, name, turn] of JSON.parse(localStorage.getItem(KEY) || '[]')) if (models.has(name)) put(id, name, turn); },
     // the ghost on a cell (null: hidden)
     showGhost(cell, name, turn) {
       ghost = cell && allowed(cell) ? ghostOf(name) : null;
-      for (const v of ghosts.values()) v.sprite.visible = v === ghost;
+      for (const m of ghosts.values()) m.visible = m === ghost;
       if (ghost) setOn(ghost, cell, turn);
-    },
-    // every view redrawn as the camera sees it
-    update(camera) {
-      for (const p of placed.values()) p.view.update(camera);
-      ghost?.update(camera);
     },
   };
 }

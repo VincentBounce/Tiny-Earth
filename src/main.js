@@ -6,7 +6,7 @@ import { buildTiles } from './tiles.js';
 import { makeRoads } from './roads.js';
 import { makeCar } from './car.js';
 import { CATALOGUE, loadCatalogue, makeProps } from './props.js';
-import { thumbnail } from './stack.js';
+import { thumbnail } from './model.js';
 import { button, tabs } from './ui.js';
 
 const R = 100;           // the globe's radius
@@ -41,11 +41,11 @@ scene.add(buildTiles(cells, R));
 const roads = makeRoads(cells, R);
 scene.add(roads.mesh);
 roads.load();
-const stacks = await loadCatalogue();
-const props = makeProps(cells, R, stacks);
+const models = await loadCatalogue();
+const props = makeProps(cells, R, models);
 scene.add(props.group);
 props.load();
-const car = makeCar(cells, roads, R, stacks.get('veh_car1'));
+const car = makeCar(cells, roads, R, models.get('veh_car1'));
 scene.add(car.group);
 // the car set on the first road, else on the land tile nearest the camera's view
 function placeCar() {
@@ -113,7 +113,7 @@ const groups = Object.keys(CATALOGUE), rows = {};
 tabs(palette, groups.map((g) => ({ value: g, label: g, title: CATALOGUE[g].length + ' objects' })), groups[0],
   (g) => { for (const k of groups) rows[k].el.hidden = k !== g; });
 for (const g of groups) {
-  rows[g] = tabs(palette, CATALOGUE[g].map((n) => ({ value: n, label: thumbnail(stacks.get(n)), title: n.replace(/^[a-z]+_/, '') })), chosen,
+  rows[g] = tabs(palette, CATALOGUE[g].map((n) => ({ value: n, label: thumbnail(models.get(n)), title: n.replace(/^[a-z]+_/, '') })), chosen,
     (n) => { chosen = n; for (const k of groups) rows[k].set(n); });
   rows[g].el.hidden = g !== groups[0];
 }
@@ -174,9 +174,6 @@ renderer.setAnimationLoop(() => {
     controls.rotateSpeed = 0.25 + 0.75 * Math.min(1, (camera.position.length() - R) / (R * 2));
     controls.update();
   }
-  camera.updateMatrixWorld();
-  car.view.update(camera);
-  props.update(camera);
   renderer.render(scene, camera);
 });
-window.hexWorld = { THREE, scene, camera, cells, roads, props, stacks, car, R, setMode, held };
+window.hexWorld = { THREE, scene, camera, cells, roads, props, models, car, R, setMode, held };
