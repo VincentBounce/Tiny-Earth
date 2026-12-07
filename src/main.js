@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { hexSphere } from './hexsphere.js';
 import { buildTiles } from './tiles.js';
+import { loadLand } from './earth.js';
 import { makeRoads } from './roads.js';
 import { makeCar } from './car.js';
 import { CATALOGUE, loadCatalogue, makeProps } from './props.js';
@@ -37,7 +38,7 @@ scene.add(sun.target);
 
 // ── the world ────────────────────────────────────────────────
 const cells = hexSphere(F);
-scene.add(buildTiles(cells, R));
+scene.add(buildTiles(cells, R, await loadLand()));
 const roads = makeRoads(cells, R);
 scene.add(roads.mesh);
 roads.load();

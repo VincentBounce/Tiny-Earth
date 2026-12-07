@@ -1,5 +1,5 @@
-// The ground: each cell a tile, a prism standing on the globe, its kind (sea, sand, grass, forest) drawn from a noise;
-// the 12 pentagons are rocks, where no road goes.
+// The ground: each cell a tile, a prism standing on the globe; sea or land as the Earth's (earth.js), the land's
+// cells by the sea sand, the others grass or forest drawn from a noise; the 12 pentagons are rocks, where no road goes.
 import * as THREE from 'three';
 
 const BASE = -3;        // the tiles' feet, under the sea
@@ -24,20 +24,21 @@ function noise(x, y, z) {
   return L(L(L(at(0, 0, 0), at(1, 0, 0), fx), L(at(0, 1, 0), at(1, 1, 0), fx), fy),
     L(L(at(0, 0, 1), at(1, 0, 1), fx), L(at(0, 1, 1), at(1, 1, 1), fx), fy), fz);
 }
-const fbm = (v) => (noise(v.x * 2.2, v.y * 2.2, v.z * 2.2) * 4 + noise(v.x * 5, v.y * 5, v.z * 5) * 2 + noise(v.x * 11, v.y * 11, v.z * 11)) / 7;
 
-function kindOf(cell) {
-  if (cell.pent) return 'rock';
-  const n = fbm(cell.center);
-  return n < 0.4 ? 'sea' : n < 0.44 ? 'sand' : noise(cell.center.x * 9 + 7, cell.center.y * 9, cell.center.z * 9) > 0.62 ? 'forest' : 'grass';
+// cells' kinds: isLand(v), v a point of the unit sphere
+function kindsOf(cells, isLand) {
+  const land = cells.map((c) => isLand(c.center));
+  return cells.map((c) => c.pent ? 'rock' : !land[c.id] ? 'sea' : c.nb.some((n) => !land[n]) ? 'sand'
+    : noise(c.center.x * 9 + 7, c.center.y * 9, c.center.z * 9) > 0.62 ? 'forest' : 'grass');
 }
 
 // the tiles' mesh on a globe of radius R; each cell gets its kind and its top's height (over R)
-export function buildTiles(cells, R) {
+export function buildTiles(cells, R, isLand) {
+  const kinds = kindsOf(cells, isLand);
   const pos = [], col = [], c = new THREE.Color(), side = new THREE.Color();
   const put = (v, r, color) => { pos.push(v.x * r, v.y * r, v.z * r); col.push(color.r, color.g, color.b); };
   for (const cell of cells) {
-    cell.kind = kindOf(cell);
+    cell.kind = kinds[cell.id];
     cell.height = KIND[cell.kind].height;
     c.setHex(KIND[cell.kind].color).offsetHSL(0, 0, (hash(cell.id, 1, 2) - 0.5) * 0.04);
     side.copy(c).multiplyScalar(0.62);
