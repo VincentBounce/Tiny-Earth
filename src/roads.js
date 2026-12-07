@@ -17,18 +17,24 @@ export function makeRoads(cells, R) {
   road.add(paint);
 
   const edgeMiddle = (cell, k) => cell.corners[k].clone().add(cell.corners[(k + 1) % cell.corners.length]).multiplyScalar(0.5);
+  // an edge's way, from its first corner to its second: the same line in both its cells
+  const edgeWay = (cell, k) => cell.corners[(k + 1) % cell.corners.length].clone().sub(cell.corners[k]).normalize();
   // a quadratic curve from a through c to b, on the sphere
   const curve = (a, c, b) => Array.from({ length: STEPS + 1 }, (_, i) => {
     const t = i / STEPS;
     return a.clone().multiplyScalar((1 - t) ** 2).addScaledVector(c, 2 * t * (1 - t)).addScaledVector(b, t * t).normalize();
   });
-  // a ribbon of a width along points on the unit sphere, at radius r; dashes: every other piece only
-  function ribbon(out, pts, width, r, dashes) {
-    for (let i = 0; i < pts.length - 1; i++) {
+  // a ribbon of a width along points on the unit sphere, at radius r; dashes: every other piece only. ends: at each end
+  // on an edge, the edge's way: the ribbon's end lies along the edge, the same in both cells, so that they meet edge to edge
+  function ribbon(out, pts, ends, width, r, dashes) {
+    const last = pts.length - 1;
+    for (let i = 0; i < last; i++) {
       if (dashes && i % 2) continue;
       const quad = [i, i + 1].map((n) => {
-        const p = pts[n], t = pts[Math.min(n + 1, pts.length - 1)].clone().sub(pts[Math.max(n - 1, 0)]);
-        const s = p.clone().cross(t).normalize().multiplyScalar(width / 2 / R);
+        const p = pts[n], t = pts[Math.min(n + 1, last)].clone().sub(pts[Math.max(n - 1, 0)]);
+        const s = p.clone().cross(t).normalize(), edge = n === 0 ? ends[0] : n === last ? ends[1] : null;
+        if (edge) s.copy(edge.clone().multiplyScalar(Math.sign(edge.dot(s))));
+        s.multiplyScalar(width / 2 / R);
         return [p.clone().add(s).normalize().multiplyScalar(r), p.clone().sub(s).normalize().multiplyScalar(r)];
       });
       const [[a, b], [c, d]] = quad;
@@ -39,13 +45,14 @@ export function makeRoads(cells, R) {
     const asphalt = [], lines = [];
     cells.forEach((cell, id) => {
       const edges = [...links[id]].sort((a, b) => a - b);
+      const ends = edges.length === 2 ? [[edgeWay(cell, edges[0]), edgeWay(cell, edges[1])]] : edges.map((k) => [edgeWay(cell, k), null]);
       paths[id] = edges.length === 2
         ? [curve(edgeMiddle(cell, edges[0]), cell.center, edgeMiddle(cell, edges[1]))]
         : edges.map((k) => curve(edgeMiddle(cell, k), cell.center, cell.center));
-      for (const p of paths[id]) {
-        ribbon(asphalt, p, WIDTH, R + LIFT, false);
-        ribbon(lines, p, WIDTH * 0.07, R + LIFT + 0.02, true);
-      }
+      paths[id].forEach((p, n) => {
+        ribbon(asphalt, p, ends[n], WIDTH, R + LIFT, false);
+        ribbon(lines, p, ends[n], WIDTH * 0.07, R + LIFT + 0.02, true);
+      });
     });
     for (const [mesh, pos] of [[road, asphalt], [paint, lines]]) {
       mesh.geometry.dispose();
