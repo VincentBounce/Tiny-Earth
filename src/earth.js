@@ -1,0 +1,68 @@
+// The Earth: a smooth globe, its land drawn from Natural Earth's outlines (1:110m, public domain: assets/earth) into a
+// map of longitude and latitude, the cities' grounds added to it as discs of land; that map blurred, the ground's
+// height. The sea a sphere of radius R; the land rises over it, gently, from its coasts.
+// The globe's y is the north; longitude 0 on its z, growing toward its x (east to the right, north up).
+import * as THREE from 'three';
+
+const W = 2048, H = 1024;      // the map, in pixels (a pixel about 20 km)
+const BLUR = 5;                // the coasts' slope, in the map's pixels
+const LOW = -0.8, HIGH = 0.9;  // the ground's height over the sea, all sea and all land (the coast at the map's middle)
+
+// a point of the unit sphere: its longitude and latitude, in degrees; and back
+export const lonLat = (v) => [(Math.atan2(v.x, v.z) * 180) / Math.PI, (Math.asin(THREE.MathUtils.clamp(v.y, -1, 1)) * 180) / Math.PI];
+export function fromLonLat(lon, lat) {
+  const [a, b] = [lon, lat].map((d) => (d * Math.PI) / 180);
+  return new THREE.Vector3(Math.cos(b) * Math.sin(a), Math.sin(b), Math.cos(b) * Math.cos(a));
+}
+const toMap = ([lon, lat]) => [((lon + 180) / 360) * W, ((90 - lat) / 180) * H];
+
+// discs: [lon, lat, radius in degrees], the cities' grounds. Returns { height(v) (over R), land(v), mesh(R) }
+export async function loadEarth(discs) {
+  const cv = document.createElement('canvas'); cv.width = W; cv.height = H;
+  const g = cv.getContext('2d', { willReadFrequently: true });
+  g.fillStyle = '#fff';
+  for (const { geometry: { coordinates: rings } } of (await (await fetch('assets/earth/ne_110m_land.geojson')).json()).features) {
+    g.beginPath();
+    for (const ring of rings) ring.forEach((p, i) => g[i ? 'lineTo' : 'moveTo'](...toMap(p)));
+    g.fill('evenodd');
+  }
+  for (const [lon, lat, r] of discs) {
+    const [x, y] = toMap([lon, lat]);
+    g.beginPath(); g.ellipse(x, y, (r / 360) * W / Math.cos((lat * Math.PI) / 180), (r / 180) * H, 0, 0, 2 * Math.PI); g.fill();
+  }
+  const blurred = document.createElement('canvas'); blurred.width = W; blurred.height = H;
+  const b = blurred.getContext('2d', { willReadFrequently: true });
+  b.fillStyle = '#000'; b.fillRect(0, 0, W, H); b.filter = `blur(${BLUR}px)`; b.drawImage(cv, 0, 0);
+  const sharp = g.getImageData(0, 0, W, H).data, soft = b.getImageData(0, 0, W, H).data;
+  // a map's value at a point, between its pixels
+  const sample = (data, v) => {
+    const [x, y] = toMap(lonLat(v)), x0 = Math.floor(x - 0.5), y0 = THREE.MathUtils.clamp(Math.floor(y - 0.5), 0, H - 2), fx = x - 0.5 - x0, fy = y - 0.5 - y0;
+    const at = (i, j) => data[(((i % W) + W) % W + j * W) * 4] / 255;
+    return THREE.MathUtils.lerp(THREE.MathUtils.lerp(at(x0, y0), at(x0 + 1, y0), fx), THREE.MathUtils.lerp(at(x0, y0 + 1), at(x0 + 1, y0 + 1), fx), fy);
+  };
+  const height = (v) => LOW + (HIGH - LOW) * THREE.MathUtils.smoothstep(sample(soft, v), 0, 1);
+  return {
+    height,
+    land: (v) => sample(sharp, v) > 0.5 || height(v) > 0,
+    // the ground and the sea, on a globe of radius R: the ground's colour by its height (sand by the sea), its latitude
+    // (snow toward the poles) and a little noise
+    mesh(R) {
+      const ground = new THREE.IcosahedronGeometry(1, 150), pos = ground.attributes.position, col = [], v = new THREE.Vector3(), c = new THREE.Color();
+      const sand = new THREE.Color(0xdcc690), grass = new THREE.Color(0x86b35c), forest = new THREE.Color(0x5b8f4a), snow = new THREE.Color(0xeef2f5);
+      for (let i = 0; i < pos.count; i++) {
+        v.fromBufferAttribute(pos, i).normalize();
+        const h = height(v), lat = Math.abs(lonLat(v)[1]);
+        c.copy(h < 0.25 ? sand : grass).lerp(forest, h < 0.25 ? 0 : 0.5 + 0.5 * Math.sin(v.x * 40) * Math.sin(v.z * 37 + v.y * 23));
+        if (lat > 62) c.lerp(snow, THREE.MathUtils.smoothstep(lat, 62, 70));
+        col.push(c.r, c.g, c.b);
+        v.multiplyScalar(R + h); pos.setXYZ(i, v.x, v.y, v.z);
+      }
+      ground.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+      ground.computeVertexNormals();
+      const group = new THREE.Group();
+      group.add(new THREE.Mesh(ground, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95 })));
+      group.add(new THREE.Mesh(new THREE.SphereGeometry(R, 128, 64), new THREE.MeshStandardMaterial({ color: 0x2f74b0, roughness: 0.45 })));
+      return group;
+    },
+  };
+}

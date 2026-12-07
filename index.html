@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tiny Earth</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #0b0e1a; overflow: hidden; font: 13px/1.3 system-ui, sans-serif; color: #e8ecf8; }
+  canvas { display: block; }
+  #hint { position: fixed; left: 0; right: 0; bottom: 12px; text-align: center; color: #aab3cf; pointer-events: none; }
+  #credit { position: fixed; right: 12px; bottom: 12px; font-size: 11px; color: #7d86a3; }
+  #credit a { color: inherit; }
+</style>
+<script type="importmap">
+{ "imports": {
+  "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
+} }
+</script>
+</head>
+<body>
+<div id="hint">Arrows or WASD to drive · fast on the highways, slow off them</div>
+<div id="credit">Land: <a href="https://www.naturalearthdata.com/" target="_blank">Natural Earth</a> · Car:
+  <a href="https://github.com/mikelovesrobots/mmmm" target="_blank">Mini Mike's Metro Minis</a> by Mike Judge
+  (<a href="https://creativecommons.org/licenses/by/4.0/" target="_blank">CC BY 4.0</a>)</div>
+<script type="module" src="src/main.js"></script>
+</body>
+</html>
