@@ -16,17 +16,29 @@ const renderer = new THREE.WebGLRenderer({ antialias: true });
 renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 document.body.appendChild(renderer.domElement);
 const scene = new THREE.Scene();
 scene.background = new THREE.Color(0x0b0e1a);
 const camera = new THREE.PerspectiveCamera(45, 1, 0.3, R * 6);
 scene.add(camera);
-scene.add(new THREE.HemisphereLight(0xcfe0ff, 0x30384a, 1.1));
-// a sun over the camera's shoulder, so that the side seen is always lit
-const sun = new THREE.DirectionalLight(0xfff0dc, 2.2);
-sun.position.set(-3, 5, 2);
-camera.add(sun);
-scene.add(sun.target);
+scene.add(new THREE.HemisphereLight(0xd8e8ff, 0x50604a, 1.3));
+// the sun: in Drive, high in the car's south-west, its shadows round the car; over the globe, over the camera's shoulder
+const sun = new THREE.DirectionalLight(0xfff0dc, 2.4);
+Object.assign(sun.shadow.camera, { left: -60, right: 60, top: 60, bottom: -60, near: 1, far: 400 });
+sun.shadow.mapSize.set(2048, 2048); sun.shadow.bias = -0.0005; sun.shadow.normalBias = 0.05;
+scene.add(sun, sun.target);
+// the sky: in Drive, deep blue overhead to a pale haze at the horizon, the distance fading into it; over the globe, space
+const HAZE = 0xd3e4f1, SPACE = new THREE.Color(0x0b0e1a);
+const skyMap = (() => {
+  const cv = document.createElement('canvas'); cv.width = 2; cv.height = 256;
+  const g = cv.getContext('2d'), grad = g.createLinearGradient(0, 0, 0, 256);
+  grad.addColorStop(0, '#3f78c4'); grad.addColorStop(0.55, '#8fb8e3'); grad.addColorStop(1, '#' + HAZE.toString(16));
+  g.fillStyle = grad; g.fillRect(0, 0, 2, 256);
+  const t = new THREE.CanvasTexture(cv); t.colorSpace = THREE.SRGBColorSpace;
+  return t;
+})();
+const fog = new THREE.Fog(HAZE, 90, 520);
 
 // ── the world ────────────────────────────────────────────────
 const earth = await loadEarth(Object.values(CITIES).map(([[lon, lat]]) => [lon, lat, SPAN]));
@@ -59,6 +71,9 @@ function setView(v) {
   hint.textContent = v === 'globe' ? 'Drag to turn the globe · wheel to zoom · click a city to drive there'
     : 'Arrows or WASD to drive · fast on the highways, slow off them · Escape for the globe';
   camera.near = v === 'globe' ? 5 : 0.3; camera.updateProjectionMatrix();
+  scene.background = v === 'globe' ? SPACE : skyMap;
+  scene.fog = v === 'globe' ? null : fog;
+  sun.castShadow = v === 'drive';
 }
 // the car coming into a city by its first way in, facing its square
 function drive(name) {
@@ -95,6 +110,12 @@ function chase(k) {
   camera.up.lerp(car.p, k).normalize();
   camera.lookAt(at.addScaledVector(car.h, AHEAD));
 }
+function light() {
+  if (view === 'globe') { sun.position.copy(camera.position).applyAxisAngle(camera.up, 0.5).multiplyScalar(1.2); sun.target.position.set(0, 0, 0); return; }
+  const at = car.p.clone().multiplyScalar(R), east = new THREE.Vector3(0, 1, 0).cross(car.p).normalize(), north = car.p.clone().cross(east);
+  sun.target.position.copy(at);
+  sun.position.copy(at).addScaledVector(car.p, 160).addScaledVector(east, -70).addScaledVector(north, -90);
+}
 // each city's name where the city is, on the globe's side toward the camera
 const v = new THREE.Vector3();
 function placeLabels() {
@@ -113,6 +134,7 @@ renderer.setAnimationLoop(() => {
   const dt = Math.min(clock.getDelta(), 0.05);
   if (view === 'drive') { car.update(dt, held); chase(1 - Math.exp(-dt * 5)); }
   else { controls.update(); placeLabels(); }
+  light();
   renderer.render(scene, camera);
 });
 window.tinyEarth = { THREE, scene, camera, earth, roads, car, models, R, held, drive, globe };

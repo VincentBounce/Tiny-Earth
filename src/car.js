@@ -19,7 +19,7 @@ function shadow([X, Y]) {
 
 // model: the car's model
 export function makeCar(earth, roads, R, model) {
-  const mesh = modelMesh(model), under = shadow(model.size), group = new THREE.Group().add(under, mesh);
+  const mesh = Object.assign(modelMesh(model), { castShadow: true }), under = shadow(model.size), group = new THREE.Group().add(under, mesh);
   // its place: p on the unit sphere, its heading h (a tangent there), its speed v, its height over R
   const p = new THREE.Vector3(0, 0, 1), h = new THREE.Vector3(1, 0, 0), axis = new THREE.Vector3();
   let v = 0, lift = 0;

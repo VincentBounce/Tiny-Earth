@@ -30,7 +30,8 @@ const FACES = [
   [[0, 0, -1], [[0, 1, 0], [1, 1, 0], [1, 0, 0], [0, 0, 0]]],
 ];
 
-// a model's mesh, in voxels, its ground's middle at the origin
+// a model's mesh, in voxels, its ground's middle at the origin; each face's corners darker as the voxels round them
+// close in (ambient occlusion: a corner between two walls, in their shade), so that every edge and recess reads
 function geometryOf({ size: [X, Y, Z], voxels, palette }) {
   const cell = new Uint8Array(X * Y * Z), at = (x, y, z) => x + X * (y + Y * z);
   for (let i = 0; i < voxels.length; i += 4) cell[at(voxels[i], voxels[i + 1], voxels[i + 2])] = voxels[i + 3];
@@ -41,9 +42,15 @@ function geometryOf({ size: [X, Y, Z], voxels, palette }) {
     c.setRGB(palette[p] / 255, palette[p + 1] / 255, palette[p + 2] / 255, THREE.SRGBColorSpace);
     for (const [n, q] of FACES) {
       if (!air(x + n[0], y + n[1], z + n[2])) continue;
+      const [t1, t2] = [0, 1, 2].filter((a) => !n[a]), o = [x + n[0], y + n[1], z + n[2]];
+      const full = (a, b) => { const v = [...o]; v[t1] += a; v[t2] += b; return air(...v) ? 0 : 1; };
+      const shade = q.map((corner) => {
+        const a = corner[t1] * 2 - 1, b = corner[t2] * 2 - 1, s1 = full(a, 0), s2 = full(0, b);
+        return 0.62 + 0.38 * ((s1 && s2 ? 0 : 3 - s1 - s2 - full(a, b)) / 3);
+      });
       for (const j of [0, 1, 2, 0, 2, 3]) {
         pos.push(x + q[j][0] - X / 2, y + q[j][1] - Y / 2, z + q[j][2]);
-        nor.push(...n); col.push(c.r, c.g, c.b);
+        nor.push(...n); col.push(c.r * shade[j], c.g * shade[j], c.b * shade[j]);
       }
     }
   }

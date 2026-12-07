@@ -42,6 +42,7 @@ export function buildCities(earth, models, R, ways) {
       // each faces the square
       const front = up.clone().sub(p).addScaledVector(p, -up.clone().sub(p).dot(p)).normalize();
       pose(mesh, p.clone().multiplyScalar(R + earth.height(p)), front, p);
+      mesh.castShadow = mesh.receiveShadow = true;
       group.add(mesh);
     });
   }

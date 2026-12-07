@@ -42,7 +42,9 @@ export function buildRoads(earth, R) {
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
     g.computeVertexNormals();
-    return new THREE.Mesh(g, new THREE.MeshStandardMaterial({ color, roughness: 0.85, side: THREE.DoubleSide }));
+    const m = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ color, roughness: 0.85, side: THREE.DoubleSide }));
+    m.receiveShadow = true;
+    return m;
   };
   const group = new THREE.Group().add(mesh(asphalt, 0x3b3e46), mesh(lines, 0xf1ead2));
   return {

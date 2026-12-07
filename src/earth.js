@@ -14,6 +14,14 @@ export function fromLonLat(lon, lat) {
   const [a, b] = [lon, lat].map((d) => (d * Math.PI) / 180);
   return new THREE.Vector3(Math.cos(b) * Math.sin(a), Math.sin(b), Math.cos(b) * Math.cos(a));
 }
+// a smooth 3D value noise in [0, 1], and its sum over three octaves
+const hash = (x, y, z) => { const s = Math.sin(x * 127.1 + y * 311.7 + z * 74.7) * 43758.5453; return s - Math.floor(s); };
+function noise(x, y, z) {
+  const ix = Math.floor(x), iy = Math.floor(y), iz = Math.floor(z), s = (t) => t * t * (3 - 2 * t);
+  const fx = s(x - ix), fy = s(y - iy), fz = s(z - iz), L = THREE.MathUtils.lerp, at = (a, b, c) => hash(ix + a, iy + b, iz + c);
+  return L(L(L(at(0, 0, 0), at(1, 0, 0), fx), L(at(0, 1, 0), at(1, 1, 0), fx), fy), L(L(at(0, 0, 1), at(1, 0, 1), fx), L(at(0, 1, 1), at(1, 1, 1), fx), fy), fz);
+}
+const fbm = (v, f) => (noise(v.x * f, v.y * f, v.z * f) * 4 + noise(v.x * f * 2.3, v.y * f * 2.3, v.z * f * 2.3) * 2 + noise(v.x * f * 5, v.y * f * 5, v.z * f * 5)) / 7;
 const toMap = ([lon, lat]) => [((lon + 180) / 360) * W, ((90 - lat) / 180) * H];
 
 // discs: [lon, lat, radius in degrees], the cities' grounds. Returns { height(v) (over R), land(v), mesh(R) }
@@ -48,19 +56,24 @@ export async function loadEarth(discs) {
     // (snow toward the poles) and a little noise
     mesh(R) {
       const ground = new THREE.IcosahedronGeometry(1, 150), pos = ground.attributes.position, col = [], v = new THREE.Vector3(), c = new THREE.Color();
-      const sand = new THREE.Color(0xdcc690), grass = new THREE.Color(0x86b35c), forest = new THREE.Color(0x5b8f4a), snow = new THREE.Color(0xeef2f5);
+      const sand = new THREE.Color(0xe3cf98), grass = new THREE.Color(0x8cc063), forest = new THREE.Color(0x4f8a45), dry = new THREE.Color(0xc9b27a), snow = new THREE.Color(0xf2f5f8);
       for (let i = 0; i < pos.count; i++) {
         v.fromBufferAttribute(pos, i).normalize();
         const h = height(v), lat = Math.abs(lonLat(v)[1]);
-        c.copy(h < 0.25 ? sand : grass).lerp(forest, h < 0.25 ? 0 : 0.5 + 0.5 * Math.sin(v.x * 40) * Math.sin(v.z * 37 + v.y * 23));
-        if (lat > 62) c.lerp(snow, THREE.MathUtils.smoothstep(lat, 62, 70));
+        // grass, woods in patches, dry toward the tropics' deserts (latitudes 15 to 32), sand by the sea, snow by the poles
+        c.copy(grass).lerp(forest, THREE.MathUtils.smoothstep(fbm(v, 9), 0.45, 0.6));
+        c.lerp(dry, Math.max(0, 1 - Math.abs(lat - 24) / 10) * THREE.MathUtils.smoothstep(fbm(v, 4), 0.35, 0.5));
+        c.lerp(sand, 1 - THREE.MathUtils.smoothstep(h, 0.1, 0.3));
+        c.lerp(snow, THREE.MathUtils.smoothstep(lat, 60, 70));
         col.push(c.r, c.g, c.b);
         v.multiplyScalar(R + h); pos.setXYZ(i, v.x, v.y, v.z);
       }
       ground.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
       ground.computeVertexNormals();
       const group = new THREE.Group();
-      group.add(new THREE.Mesh(ground, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95 })));
+      const land = new THREE.Mesh(ground, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95 }));
+      land.receiveShadow = true;
+      group.add(land);
       group.add(new THREE.Mesh(new THREE.SphereGeometry(R, 128, 64), new THREE.MeshStandardMaterial({ color: 0x2f74b0, roughness: 0.45 })));
       return group;
     },
