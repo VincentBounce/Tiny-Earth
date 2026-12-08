@@ -52,6 +52,23 @@ scene.add(makeClouds(cities.map((c) => c.up), earth), makeTrees(earth, roads, ci
 const car = makeCar(earth, roads, cities), traffic = makeTraffic(roads);
 scene.add(car.group, traffic.group);
 const haze = new THREE.Fog(PALETTE.haze, 160, 1500);
+// seen from space: each city a glow of its lights, the highways threads of light between them
+const glowMap = (() => {
+  const cv = document.createElement('canvas'); cv.width = cv.height = 64;
+  const g = cv.getContext('2d'), grad = g.createRadialGradient(32, 32, 0, 32, 32, 32);
+  grad.addColorStop(0, 'rgba(255,214,150,1)'); grad.addColorStop(0.35, 'rgba(255,170,110,0.45)'); grad.addColorStop(1, 'rgba(255,140,100,0)');
+  g.fillStyle = grad; g.fillRect(0, 0, 64, 64);
+  return new THREE.CanvasTexture(cv);
+})();
+const fromSpace = new THREE.Group();
+for (const c of cities) {
+  const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowMap, color: new THREE.Color(1.6, 1.4, 1.2), blending: THREE.AdditiveBlending, depthWrite: false }));
+  s.position.copy(c.up).multiplyScalar(R + 20); s.scale.setScalar(c.half * 7);
+  fromSpace.add(s);
+}
+for (const { pts, hs } of roads.lanes) fromSpace.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts.map((p, i) => p.clone().multiplyScalar(R + hs[i] + 2))),
+  new THREE.LineBasicMaterial({ color: new THREE.Color(2.2, 1.5, 0.9) })));
+scene.add(fromSpace);
 
 // ── the two modes ────────────────────────────────────────────
 const controls = new OrbitControls(camera, renderer.domElement);
@@ -79,7 +96,7 @@ function setMode(m) {
   scene.background = new THREE.Color(PALETTE.space);
   scene.fog = m === 'earth' ? null : haze;
   sky.dome.visible = sky.stars.visible = sky.moon.visible = m === 'drive';
-  sky.space.visible = air.visible = m === 'earth';
+  sky.space.visible = air.visible = fromSpace.visible = m === 'earth';
   sun.castShadow = m === 'drive';
   // (over the Earth, its night side dark but for the cities' lights)
   ambient.intensity = m === 'earth' ? 0.35 : 1;
