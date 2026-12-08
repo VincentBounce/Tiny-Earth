@@ -1,7 +1,7 @@
 // The car: low-poly, coral, its lights on; it drives on the globe along great circles: fast on a highway, gentler in a
 // city's streets and off the roads, never into the sea (but on a bridge), never through a wall.
 import * as THREE from 'three';
-import { PALETTE, GLOW, glow, box, paint, mesh } from './style.js';
+import { GLOW, glow, box, paint, mesh } from './style.js';
 import { R } from './world.js';
 
 const SPEED = { road: 42, city: 18, off: 14 };

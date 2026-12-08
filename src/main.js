@@ -7,7 +7,7 @@ import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
-import { R, spot } from './world.js';
+import { R, spot, fromLonLat } from './world.js';
 import { PALETTE } from './style.js';
 import { loadEarth } from './earth.js';
 import { CITIES, makeCity, half } from './cities.js';
@@ -16,7 +16,6 @@ import { makeCar } from './car.js';
 import { makeSky, makeClouds } from './sky.js';
 import { makeTrees } from './nature.js';
 import { makeTraffic } from './traffic.js';
-import { fromLonLat } from './world.js';
 
 // ── renderer, scene, camera, light, the bloom ────────────────
 const renderer = new THREE.WebGLRenderer({ antialias: true });
@@ -28,8 +27,8 @@ const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(50, 1, 0.2, R * 30);
 scene.add(camera);
 // the dusk's light: violet from the sky, the low sun warm, its shadows long
-const sky0 = new THREE.HemisphereLight(0xa58cff, 0x2e2546, 1);
-scene.add(sky0);
+const ambient = new THREE.HemisphereLight(0xa58cff, 0x2e2546, 1);
+scene.add(ambient);
 const sun = new THREE.DirectionalLight(PALETTE.sun, 2.2);
 Object.assign(sun.shadow.camera, { left: -70, right: 70, top: 70, bottom: -70, near: 1, far: 600 });
 sun.shadow.mapSize.set(2048, 2048); sun.shadow.bias = -0.0004; sun.shadow.normalBias = 0.04;
@@ -83,7 +82,7 @@ function setMode(m) {
   sky.space.visible = air.visible = m === 'earth';
   sun.castShadow = m === 'drive';
   // (over the Earth, its night side dark but for the cities' lights)
-  sky0.intensity = m === 'earth' ? 0.35 : 1;
+  ambient.intensity = m === 'earth' ? 0.35 : 1;
   sun.intensity = m === 'earth' ? 3 : 2.2;
 }
 // the car coming into a city on its first road, just off its edge, facing into its street
@@ -95,6 +94,7 @@ function drive(c) {
   chase(1);
 }
 function toGlobe() {
+  touring = false;
   camera.up.set(0, 1, 0);
   camera.position.copy(car.p).multiplyScalar(R * 2.3);
   camera.lookAt(0, 0, 0);
@@ -115,8 +115,8 @@ function layout() {
 }
 layout();
 addEventListener('resize', layout);
-// the chase camera: behind the car and over it, looking a little ahead; further back as it goes faster, nearer and
-// higher where a building stands behind
+// the chase camera: behind the car and over it, looking a little ahead; further back as it goes faster, nearer where
+// a building stands behind
 function chase(k) {
   const at = car.p.clone().multiplyScalar(R + 1), city = cities.find((c) => c.inside(car.p));
   let back = 7 + Math.abs(car.speed()) * 0.08;
@@ -150,6 +150,7 @@ function placeLabels() {
 }
 // (?at=City: Drive there at once; &tour: round its monument)
 const query = new URLSearchParams(location.search), asked = cities.find((c) => c.name === query.get('at'));
+let touring = !!asked && query.has('tour');
 function tour(c, t) {
   const a = t * 0.15, k = c.tall ? 2.4 : 1, at = c.up.clone().multiplyScalar(R + 8 * k);
   camera.position.copy(c.frame.dir(Math.cos(a) * 34 * k, Math.sin(a) * 34 * k)).multiplyScalar(R + 20 * k);
@@ -160,7 +161,7 @@ if (asked) drive(asked); else { toGlobe(); camera.position.copy(cities[0].up).ap
 const clock = new THREE.Clock();
 renderer.setAnimationLoop(() => {
   const dt = Math.min(clock.getDelta(), 0.05);
-  if (mode === 'drive' && asked && query.has('tour')) tour(asked, clock.elapsedTime);
+  if (mode === 'drive' && touring) tour(asked, clock.elapsedTime);
   else if (mode === 'drive') { car.update(dt, held); chase(1 - Math.exp(-dt * 5)); }
   else { controls.update(); placeLabels(); }
   traffic.update(dt);

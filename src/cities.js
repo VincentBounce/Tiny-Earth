@@ -8,13 +8,13 @@ import { LANDMARKS } from './landmarks.js';
 import { R, fromLonLat, rand, spot } from './world.js';
 import { PLAIN } from './earth.js';
 
-export const BLOCK = 16;       // a block's side, in world units
-export const STREET = 6;       // a street's width
+const BLOCK = 16;              // a block's side, in world units
+const STREET = 6;              // a street's width
 const CELL = BLOCK + STREET;
 const CURB = 0.18;             // the sidewalks' height over the street
 const WALK = 1.4;              // their width, round each block
 const FLOOR = 1.1;             // a storey's height
-export const STREETS = PLAIN + 0.02;   // the streets' height over R
+const STREETS = PLAIN + 0.02;  // the streets' height over R
 
 // name: [longitude, latitude] (moved a little where two cities would touch), blocks a side, manner, monument
 export const CITIES = {
