@@ -26,6 +26,8 @@ export const CITIES = {
 };
 // a city's half side, in world units
 export const half = (n) => (n * BLOCK + (n + 1) * STREET) / 2;
+// the middle of its k-th street (from its west or north edge), in world units from its middle
+export const street = (n, k) => -half(n) + STREET / 2 + k * CELL;
 
 // ── the buildings ─────────────────────────────────────────────
 // a building w wide (x), d deep (z), of floors, standing at the origin: its walls, its windows (lit ones glowing, the
@@ -151,7 +153,7 @@ export function makeCity(name) {
     return a && b ? { i: a[0], j: b[0], x: a[1], z: b[1] } : { street: true };
   };
   return {
-    name, up, frame: s, half: h, group, manner,
+    name, up, frame: s, half: h, n, group, manner,
     inside: (p) => place(p) !== null,
     ground: (p) => (place(p)?.street ? STREETS : STREETS + CURB),
     // a building's wall (or the monument) there

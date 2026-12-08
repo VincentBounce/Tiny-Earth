@@ -10,7 +10,7 @@ import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { R, spot } from './world.js';
 import { PALETTE } from './style.js';
 import { loadEarth } from './earth.js';
-import { CITIES, STREET, makeCity, half } from './cities.js';
+import { CITIES, makeCity, half, street } from './cities.js';
 import { buildRoads } from './roads.js';
 import { makeCar } from './car.js';
 import { makeSky, makeClouds } from './sky.js';
@@ -82,11 +82,12 @@ function setMode(m) {
   // (over the Earth, its night side dark but for the cities' lights)
   sky0.intensity = m === 'earth' ? 0.3 : 1;
 }
-// the car coming into a city by its first highway, just off its square, facing its middle; with none, on its south street
+// the car coming into a city on its first highway, just off its edge, facing into its street; with none, from the
+// south, on its middle street
 function drive(c) {
-  const angles = roads.ways(c), a = angles.length ? angles[0] : -Math.PI / 2, d = c.half / Math.max(Math.abs(Math.cos(a)), Math.abs(Math.sin(a))) + 8;
-  const at = angles.length ? c.frame.dir(Math.cos(a) * d, -Math.sin(a) * d) : c.frame.dir(0, c.half - STREET / 2);
-  car.put(at, angles.length ? c.up.clone().sub(at) : c.frame.dir(1, c.half - STREET / 2).sub(at));
+  const e = roads.ends(c)[0] ?? { x: street(c.n, Math.floor(c.n / 2)), z: c.half, nx: 0, nz: 1 };
+  const at = c.frame.dir(e.x + e.nx * 10, e.z + e.nz * 10);
+  car.put(at, c.frame.dir(e.x, e.z).sub(at));
   setMode('drive');
   chase(1);
 }
@@ -111,9 +112,12 @@ function layout() {
 }
 layout();
 addEventListener('resize', layout);
-// the chase camera: behind the car and over it, looking a little ahead; further back as it goes faster
+// the chase camera: behind the car and over it, looking a little ahead; further back as it goes faster, nearer and
+// higher where a building stands behind
 function chase(k) {
-  const at = car.p.clone().multiplyScalar(R + 1), back = 7 + Math.abs(car.speed()) * 0.08;
+  const at = car.p.clone().multiplyScalar(R + 1), city = cities.find((c) => c.inside(car.p));
+  let back = 7 + Math.abs(car.speed()) * 0.08;
+  if (city) for (let d = 1; d <= back; d += 0.5) if (city.blocked(car.p.clone().addScaledVector(car.h, -d / R).normalize())) { back = Math.max(2.5, d - 1); break; }
   camera.position.lerp(at.clone().addScaledVector(car.p, 3 + back * 0.25).addScaledVector(car.h, -back), k);
   camera.up.lerp(car.p, k).normalize();
   camera.lookAt(at.addScaledVector(car.h, 6));

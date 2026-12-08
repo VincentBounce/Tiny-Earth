@@ -4,6 +4,7 @@
 import * as THREE from 'three';
 import { PALETTE, GLOW, glow, box, prism, paint, moved, mesh } from './style.js';
 import { R } from './world.js';
+import { street } from './cities.js';
 
 const WIDTH = 5;            // in the world's units: two lanes
 const STEP = 1;             // its points' spacing
@@ -14,9 +15,11 @@ const LIFT = 0.12;          // over the ground
 const DECK = 1.2;           // a bridge's least height over the sea
 const LAMPS = 26;           // between two lamps
 const GRID = 8;             // the cells the points are found by
+const OUT = 45;             // a highway leaves a city straight out of a street, so far, before it bends toward the other
 
-// cities: makeCity's. Returns { group, ways(city), points, under(p, margin) }: the angles (from east) its highways leave a
-// city by; their points (unit sphere); the highway's height under a point, or null off them
+// cities: makeCity's. Returns { group, ends(city), points, under(p, margin) }: where its highways leave a city (in its
+// frame: the street's end on its edge, the way out); their points (unit sphere); the highway's height under a point, or
+// null off them
 export function buildRoads(earth, cities) {
   const way = (a, b) => {
     const n = Math.max(2, Math.ceil((a.angleTo(b) * R) / STEP));
@@ -30,11 +33,23 @@ export function buildRoads(earth, cities) {
       if (pts.filter((p) => !earth.land(p)).length <= pts.length * SEA && !pairs.some(([x, y]) => x === b && y === a)) pairs.push([a, b]);
     }
   }
+  // each highway's ends: out of the side of the city facing the other, along a street by its middle (the next one when
+  // that is taken)
+  const exits = new Map(cities.map((c) => [c, []]));
+  const end = (c, toward) => {
+    const [x, z] = c.frame.xz(toward), m = Math.floor(c.n / 2), alongX = Math.abs(x) >= Math.abs(z), sign = Math.sign(alongX ? x : z);
+    let k = m;
+    while (exits.get(c).some((e) => e.alongX === alongX && e.sign === sign && e.k === k)) k = k === m ? m + 1 : k === m + 1 ? m - 1 : k + 2;
+    const e = { alongX, sign, k, x: alongX ? sign * c.half : street(c.n, k), z: alongX ? street(c.n, k) : sign * c.half, nx: alongX ? sign : 0, nz: alongX ? 0 : sign };
+    exits.get(c).push(e);
+    return e;
+  };
   const points = [], heights = [], ground = [], solid = [], lights = [];
   for (const [a, b] of pairs) {
-    // (its run between the two cities' squares, one point into each)
-    const all = way(a.up, b.up), out = all.map((p) => !cities.some((c) => c.inside(p)));
-    const pts = all.slice(Math.max(0, out.indexOf(true) - 1), out.lastIndexOf(true) + 2);
+    // (its run: straight out of a's street, a curve to b's, straight in; on the unit sphere, STEP apart)
+    const ea = end(a, b.up), eb = end(b, a.up), on = (c, e, d) => c.frame.dir(e.x + e.nx * d, e.z + e.nz * d).multiplyScalar(R);
+    const curve = new THREE.CatmullRomCurve3([on(a, ea, 0), on(a, ea, OUT / 2), on(a, ea, OUT), on(b, eb, OUT), on(b, eb, OUT / 2), on(b, eb, 0)], false, 'centripetal');
+    const pts = curve.getSpacedPoints(Math.ceil(curve.getLength() / STEP)).map((p) => p.normalize());
     const hs = pts.map((p) => { const h = earth.height(p); return (h > 0.3 ? h : DECK) + LIFT; });
     // (smoothed: a road takes the ground's bumps gently; flat at its ends, the streets' height)
     const smooth = hs.map((_, i) => { const s = hs.slice(Math.max(0, i - 10), i + 11); return s.reduce((x, y) => x + y) / s.length; });
@@ -61,12 +76,7 @@ export function buildRoads(earth, cities) {
   const group = new THREE.Group().add(g, mesh(solid), mesh(lights, GLOW));
   return {
     group,
-    ways(city) {
-      return pairs.filter(([a, b]) => a === city || b === city).map(([a, b]) => {
-        const d = (a === city ? b : a).up.clone().sub(city.up);
-        return Math.atan2(-d.dot(city.frame.south), d.dot(city.frame.east));
-      });
-    },
+    ends: (city) => exits.get(city),
     points,
     // (margin: past its edge, world units; at most GRID)
     under(p, margin = 0.3) {
