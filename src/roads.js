@@ -18,9 +18,9 @@ const GRID = 8;             // the cells the points are found by
 const OUT = 45;             // a highway leaves a city straight out of a street, so far, before it bends toward the other
 const ROAD = 90;            // a lone city's road in, its length
 
-// cities: makeCity's. Returns { group, ends(city), points, under(p, margin) }: where its highways leave a city (in its
-// frame: the street's end on its edge, the way out); their points (unit sphere); the highway's height under a point, or
-// null off them
+// cities: makeCity's. Returns { group, ends(city), points, lanes, under(p, margin) }: where its highways leave a city (in
+// its frame: the street's end on its edge, the way out); their points (unit sphere); each road's points and heights; the
+// highway's height under a point, or null off them
 export function buildRoads(earth, cities) {
   const way = (a, b) => {
     const n = Math.max(2, Math.ceil((a.angleTo(b) * R) / STEP));
@@ -45,7 +45,7 @@ export function buildRoads(earth, cities) {
     exits.get(c).push(e);
     return e;
   };
-  const points = [], heights = [], ground = [], solid = [], lights = [];
+  const points = [], heights = [], lanes = [], ground = [], solid = [], lights = [];
   // each run: straight out of a's street, a curve to b's, straight in; a city with none, a road in from its south
   const on = (c, e, d) => c.frame.dir(e.x + e.nx * d, e.z + e.nz * d).multiplyScalar(R);
   const runs = pairs.map(([a, b]) => { const ea = end(a, b.up), eb = end(b, a.up); return [on(a, ea, 0), on(a, ea, OUT / 2), on(a, ea, OUT), on(b, eb, OUT), on(b, eb, OUT / 2), on(b, eb, 0)]; });
@@ -58,6 +58,7 @@ export function buildRoads(earth, cities) {
     // (smoothed: a road takes the ground's bumps gently; flat at its ends, the streets' height)
     const smooth = hs.map((_, i) => { const s = hs.slice(Math.max(0, i - 10), i + 11); return s.reduce((x, y) => x + y) / s.length; });
     pts.forEach((p, i) => { points.push(p); heights.push(smooth[i]); });
+    lanes.push({ pts, hs: smooth });
     ribbon(ground, pts, smooth, 0, WIDTH, PALETTE.asphalt, 1);
     for (const e of [-1, 1]) ribbon(ground, pts, smooth.map((h) => h + 0.015), e * (WIDTH / 2 - 0.35), 0.18, PALETTE.line, 1);
     ribbon(ground, pts, smooth.map((h) => h + 0.015), 0, 0.18, PALETTE.line, 2);
@@ -81,7 +82,7 @@ export function buildRoads(earth, cities) {
   return {
     group,
     ends: (city) => exits.get(city),
-    points,
+    points, lanes,
     // (margin: past its edge, world units; at most GRID)
     under(p, margin = 0.3) {
       let best = -1, k = -1;

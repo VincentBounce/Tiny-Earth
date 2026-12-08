@@ -69,6 +69,8 @@ export async function loadEarth(plains) {
         if (h < 0.55) c.copy(C.sand);
         if (h > 7) c.copy(C.rock);
         if (h > 10 || lat > 64 + k * 6) c.copy(C.snow);
+        // (each face a shade of its own: the facets show)
+        c.multiplyScalar(0.93 + ((i * 2654435761) % 1000) / 1000 * 0.14);
         for (let j = 0; j < 3; j++) c.toArray(col, (i + j) * 3);
         // the sea's face: shallow by the coast, deep far out
         c.copy(C.deep).lerp(C.shallow, S(h, -4.2, -0.5));

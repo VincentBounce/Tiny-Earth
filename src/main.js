@@ -15,6 +15,7 @@ import { buildRoads } from './roads.js';
 import { makeCar } from './car.js';
 import { makeSky, makeClouds } from './sky.js';
 import { makeTrees } from './nature.js';
+import { makeTraffic } from './traffic.js';
 import { fromLonLat } from './world.js';
 
 // ── renderer, scene, camera, light, the bloom ────────────────
@@ -49,13 +50,15 @@ scene.add(roads.group);
 const sky = makeSky();
 scene.add(sky.dome, sky.stars, sky.space);
 scene.add(makeClouds(cities.map((c) => c.up), earth), makeTrees(earth, roads, cities));
-const car = makeCar(earth, roads, cities);
-scene.add(car.group);
+const car = makeCar(earth, roads, cities), traffic = makeTraffic(roads);
+scene.add(car.group, traffic.group);
 const haze = new THREE.Fog(PALETTE.haze, 160, 1500);
 
 // ── the two modes ────────────────────────────────────────────
 const controls = new OrbitControls(camera, renderer.domElement);
-Object.assign(controls, { enableDamping: true, enablePan: false, minDistance: R * 1.06, maxDistance: R * 4, rotateSpeed: 0.35, zoomSpeed: 0.8 });
+Object.assign(controls, { enableDamping: true, enablePan: false, minDistance: R * 1.06, maxDistance: R * 4, rotateSpeed: 0.35, zoomSpeed: 0.8, autoRotate: true, autoRotateSpeed: 0.25 });
+// (turning slowly by itself until the mouse takes it)
+controls.addEventListener('start', () => { controls.autoRotate = false; });
 const labels = cities.map((c) => {
   const b = document.createElement('button');
   b.className = 'chip'; b.textContent = c.name; b.title = 'Drive in ' + c.name;
@@ -160,6 +163,7 @@ renderer.setAnimationLoop(() => {
   if (mode === 'drive' && asked && query.has('tour')) tour(asked, clock.elapsedTime);
   else if (mode === 'drive') { car.update(dt, held); chase(1 - Math.exp(-dt * 5)); }
   else { controls.update(); placeLabels(); }
+  traffic.update(dt);
   light();
   composer.render();
 });

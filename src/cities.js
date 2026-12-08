@@ -118,6 +118,15 @@ function block(r, manner, F) {
 }
 // a round tree: its trunk, its crown
 const tree = (x, z, s) => [prism(0.18 * s, 1.2 * s, 5, 0.8, 0x6b4a3a, x, 0, z), paint(new THREE.IcosahedronGeometry(1.2 * s, 0).translate(x, 1.9 * s, z), PALETTE.forest)];
+// a park: its lawn, paths across it, trees, a fountain in its middle
+function park(r, F) {
+  const gs = [box(F, 0.06, F, PALETTE.meadow), box(F, 0.08, 1.2, PALETTE.paving), box(1.2, 0.08, F, PALETTE.paving), prism(1.6, 0.5, 8, 1, 0xd8d0e6), prism(1.2, 0.55, 8, 1, 0x6fd6e6, 0, 0.05)];
+  for (let k = 0; k < 10; k++) {
+    const x = (r() - 0.5) * (F - 2), z = (r() - 0.5) * (F - 2);
+    if (Math.abs(x) > 1.4 && Math.abs(z) > 1.4) gs.push(...tree(x, z, 0.7 + r() * 0.5));
+  }
+  return gs;
+}
 // a lamp: a pole and its glowing head
 const lamp = (x, z) => [[prism(0.09, 3.2, 5, 0.7, PALETTE.lamp, x, 0, z)], [box(0.42, 0.3, 0.42, glow(0xffd9a0, 3.5), x, 3.2, z)]];
 
@@ -127,6 +136,9 @@ export function makeCity(name) {
   const [at, n, manner, monument] = CITIES[name], up = fromLonLat(...at), s = spot(up), h = half(n), r = rand([...name].reduce((a, c) => a * 31 + c.charCodeAt(0), 7));
   const solid = [], lights = [], middle = Math.floor(n / 2), F = BLOCK - 2 * WALK, mark = LANDMARKS[monument]();
   const centre = (i) => -h + STREET + BLOCK / 2 + i * CELL;
+  // (a few blocks parks, never beside the monument's square)
+  const parks = new Set();
+  for (let k = 0; k < n * n; k++) if (Math.abs((k / n | 0) - middle) + Math.abs((k % n) - middle) > 1 && r() < 0.1) parks.add(k);
   // the streets: one bent sheet over the whole square, its dashed middles
   const sheet = new THREE.PlaneGeometry(2 * h, 2 * h, Math.ceil(h / 2), Math.ceil(h / 2)).rotateX(-Math.PI / 2), pos = sheet.attributes.position, v = new THREE.Vector3();
   for (let i = 0; i < pos.count; i++) { v.copy(s.dir(pos.getX(i), pos.getZ(i))).multiplyScalar(R + STREETS); pos.setXYZ(i, v.x, v.y, v.z); }
@@ -146,6 +158,8 @@ export function makeCity(name) {
     if (plaza) {
       solid.push(...moved(mark.solid, mm)); lights.push(...moved(mark.glow, mm));
       for (const [x, z] of [[-6, -6], [6, -6], [-6, 6], [6, 6], [0, -6.6], [-6.6, 0]]) solid.push(...moved(tree(x, z, 0.9), mm));
+    } else if (parks.has(i * n + j)) {
+      solid.push(...moved(park(r, F), mm));
     } else {
       const b = block(r, manner, F);
       const turn = new THREE.Matrix4().makeRotationY(Math.floor(r() * 4) * (Math.PI / 2));
@@ -175,6 +189,7 @@ export function makeCity(name) {
       const q = place(p);
       if (!q || q.street) return false;
       if (q.i === middle && q.j === middle) return Math.hypot(q.x, q.z) < mark.r;
+      if (parks.has(q.i * n + q.j)) return false;
       return Math.abs(q.x) < F / 2 && Math.abs(q.z) < F / 2;
     },
   };
