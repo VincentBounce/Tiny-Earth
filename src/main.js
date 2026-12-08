@@ -14,6 +14,7 @@ import { CITIES, STREET, makeCity, half } from './cities.js';
 import { buildRoads } from './roads.js';
 import { makeCar } from './car.js';
 import { makeSky, makeClouds } from './sky.js';
+import { makeTrees } from './nature.js';
 import { fromLonLat } from './world.js';
 
 // ── renderer, scene, camera, light, the bloom ────────────────
@@ -26,7 +27,7 @@ const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(50, 1, 0.2, R * 30);
 scene.add(camera);
 // the dusk's light: violet from the sky, the low sun warm, its shadows long
-const sky0 = new THREE.HemisphereLight(0xa58cff, 0x2e2546, 0.75);
+const sky0 = new THREE.HemisphereLight(0xa58cff, 0x2e2546, 1);
 scene.add(sky0);
 const sun = new THREE.DirectionalLight(PALETTE.sun, 2.2);
 Object.assign(sun.shadow.camera, { left: -70, right: 70, top: 70, bottom: -70, near: 1, far: 600 });
@@ -47,7 +48,7 @@ const roads = buildRoads(earth, cities);
 scene.add(roads.group);
 const sky = makeSky();
 scene.add(sky.dome, sky.stars, sky.space);
-scene.add(makeClouds(cities.map((c) => c.up), earth));
+scene.add(makeClouds(cities.map((c) => c.up), earth), makeTrees(earth, roads, cities));
 const car = makeCar(earth, roads, cities);
 scene.add(car.group);
 const haze = new THREE.Fog(PALETTE.haze, 160, 1500);
@@ -79,11 +80,11 @@ function setMode(m) {
   sky.space.visible = air.visible = m === 'earth';
   sun.castShadow = m === 'drive';
   // (over the Earth, its night side dark but for the cities' lights)
-  sky0.intensity = m === 'earth' ? 0.3 : 0.75;
+  sky0.intensity = m === 'earth' ? 0.3 : 1;
 }
 // the car coming into a city by its first highway, just off its square, facing its middle; with none, on its south street
 function drive(c) {
-  const angles = roads.ways(c), a = angles.length ? angles[0] : -Math.PI / 2, d = c.half + 8;
+  const angles = roads.ways(c), a = angles.length ? angles[0] : -Math.PI / 2, d = c.half / Math.max(Math.abs(Math.cos(a)), Math.abs(Math.sin(a))) + 8;
   const at = angles.length ? c.frame.dir(Math.cos(a) * d, -Math.sin(a) * d) : c.frame.dir(0, c.half - STREET / 2);
   car.put(at, angles.length ? c.up.clone().sub(at) : c.frame.dir(1, c.half - STREET / 2).sub(at));
   setMode('drive');

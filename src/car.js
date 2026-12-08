@@ -15,13 +15,15 @@ function body() {
     return paint(g.rotateY(-Math.PI / 2).translate(w / 2, 0, 0), color);
   };
   const solid = [
-    side([[-1.2, 0.2], [1.2, 0.2], [1.22, 0.5], [1.05, 0.63], [0.45, 0.69], [0.15, 1.02], [-0.62, 1.02], [-0.98, 0.7], [-1.22, 0.62]], W, 0xff5d62),
-    side([[0.42, 0.71], [0.14, 0.98], [-0.6, 0.98], [-0.93, 0.72]], W + 0.03, 0x2b2f4c),
+    // (its lower body; its cabin all glass, a roof over it, a pillar each side)
+    side([[-1.2, 0.2], [1.2, 0.2], [1.22, 0.5], [1.05, 0.64], [0.45, 0.7], [-0.98, 0.7], [-1.22, 0.62]], W, 0xff5d62),
+    side([[0.45, 0.7], [0.14, 1.0], [-0.62, 1.0], [-0.98, 0.7]], W - 0.12, 0x2b2f4c),
+    box(W - 0.08, 0.07, 0.82, 0xff5d62, 0, 1.0, -0.24), box(W - 0.06, 0.3, 0.1, 0xff5d62, 0, 0.7, -0.2),
     box(W + 0.04, 0.12, 0.25, 0xe9e4f2, 0, 0.18, 1.18), box(W + 0.04, 0.12, 0.25, 0xe9e4f2, 0, 0.18, -1.18),
   ];
   for (const [x, z] of [[1, 1], [-1, 1], [1, -1], [-1, -1]]) solid.push(paint(new THREE.CylinderGeometry(0.29, 0.29, 0.26, 10).rotateZ(Math.PI / 2).translate(x * 0.5, 0.29, z * 0.74), 0x1f1d2b));
   const lights = [box(0.3, 0.13, 0.06, glow(0xfff4cc, 5), 0.38, 0.44, 1.21), box(0.3, 0.13, 0.06, glow(0xfff4cc, 5), -0.38, 0.44, 1.21),
-    box(0.3, 0.12, 0.06, glow(PALETTE.red, 4), 0.38, 0.5, -1.22), box(0.3, 0.12, 0.06, glow(PALETTE.red, 4), -0.38, 0.5, -1.22)];
+    box(0.3, 0.12, 0.06, glow(0xff1a1a, 6), 0.38, 0.5, -1.22), box(0.3, 0.12, 0.06, glow(0xff1a1a, 6), -0.38, 0.5, -1.22)];
   const group = new THREE.Group().add(mesh(solid), mesh(lights, GLOW));
   // (its headlights lighting the road ahead)
   const beam = new THREE.SpotLight(0xffe6b0, 40, 40, 0.55, 0.7, 1.4);

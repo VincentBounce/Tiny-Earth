@@ -11,7 +11,7 @@ export const PALETTE = {
   grass: 0x5aae6e, meadow: 0x84c46c, forest: 0x2f7a5c, sand: 0xf2dca6, rock: 0x8f8d9c, snow: 0xf4f4ff, dry: 0xdcc28e,
   shallow: 0x3fc1c9, deep: 0x2b3f93,
   // the roads, the streets
-  asphalt: 0x3b3654, line: 0xfff0c2, curb: 0xbfb4cf, paving: 0xd9cdb8, lamp: 0x2c2840,
+  asphalt: 0x4a4466, line: 0xfff0c2, curb: 0xbfb4cf, paving: 0xd9cdb8, lamp: 0x2c2840,
   // what glows: windows, lamps, the car's lights
   window: 0xffcf7a, cool: 0xcfe2ff, red: 0xff3b3b, dark: 0x2a2744,
 };

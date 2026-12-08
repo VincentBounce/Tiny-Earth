@@ -13,9 +13,10 @@ const SEA = 0.35;           // nor over more sea than this share of its way
 const LIFT = 0.12;          // over the ground
 const DECK = 1.2;           // a bridge's least height over the sea
 const LAMPS = 26;           // between two lamps
+const GRID = 8;             // the cells the points are found by
 
-// cities: makeCity's. Returns { group, ways(city), under(p) }: the angles (from east) its highways leave a city by; the
-// highway's height under a point (unit sphere), or null off them
+// cities: makeCity's. Returns { group, ways(city), points, under(p, margin) }: the angles (from east) its highways leave a
+// city by; their points (unit sphere); the highway's height under a point, or null off them
 export function buildRoads(earth, cities) {
   const way = (a, b) => {
     const n = Math.max(2, Math.ceil((a.angleTo(b) * R) / STEP));
@@ -52,6 +53,9 @@ export function buildRoads(earth, cities) {
       if (floor < 0) solid.push(...moved([box(1.6, smooth[i] - floor, 1.6, 0xb7a9c9, 0, floor - smooth[i] - 0.1, 0)], frame(pts, i, smooth[i])));
     }
   }
+  // (the points by cells of the globe, GRID a side: a point's nearest found among its cell's and its neighbours')
+  const cells = new Map(), key = (x, y, z) => `${x},${y},${z}`, cellOf = (p) => [p.x, p.y, p.z].map((c) => Math.floor((c * R) / GRID));
+  points.forEach((p, i) => { const k = key(...cellOf(p)); if (!cells.has(k)) cells.set(k, []); cells.get(k).push(i); });
   const g = mesh(ground);
   g.castShadow = false;
   const group = new THREE.Group().add(g, mesh(solid), mesh(lights, GLOW));
@@ -63,10 +67,14 @@ export function buildRoads(earth, cities) {
         return Math.atan2(-d.dot(city.frame.south), d.dot(city.frame.east));
       });
     },
-    under(p) {
+    points,
+    // (margin: past its edge, world units; at most GRID)
+    under(p, margin = 0.3) {
       let best = -1, k = -1;
-      for (let i = 0; i < points.length; i++) { const d = points[i].dot(p); if (d > best) { best = d; k = i; } }
-      return k >= 0 && Math.acos(Math.min(1, best)) * R < WIDTH / 2 + 0.3 ? heights[k] : null;
+      const [x, y, z] = cellOf(p);
+      for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) for (let c = -1; c <= 1; c++)
+        for (const i of cells.get(key(x + a, y + b, z + c)) ?? []) { const d = points[i].dot(p); if (d > best) { best = d; k = i; } }
+      return k >= 0 && Math.acos(Math.min(1, best)) * R < WIDTH / 2 + margin ? heights[k] : null;
     },
   };
 }
