@@ -8,7 +8,7 @@ import { buildRoads } from './roads.js';
 import { makeCar } from './car.js';
 import { loadModel } from './model.js';
 import { landmarks } from './landmarks.js';
-import { googlePiece } from './google.js';
+import { loadPiece } from './pieces.js';
 
 const R = 600;           // the globe's radius, in the world's units (a car 2.2 long)
 
@@ -52,17 +52,10 @@ const cities = buildCities(earth, models, R, roads.ways);
 scene.add(cities);
 const car = makeCar(earth, roads, R, models.get('veh_car1'));
 scene.add(car.group);
-// a city's real piece from Google, opened the first time it is driven into, in the place of our blocks there
-const pieces = new Map();
-function open(name) {
-  if (pieces.has(name)) return;
-  pieces.set(name, null);
-  googlePiece(name, CITIES[name][0], earth, R).then((g) => {
-    if (!g) return;
-    pieces.set(name, g);
-    scene.add(g.group);
-    cities.getObjectByName(name).visible = false;
-  });
+// a city's ready-made piece, in the place of our blocks there
+for (const name of Object.keys(CITIES)) {
+  const piece = await loadPiece(name, CITIES[name][0], earth, R);
+  if (piece) { scene.add(piece); cities.getObjectByName(name).visible = false; }
 }
 // ── the two views ────────────────────────────────────────────
 // the globe: turned with the mouse, each city's name on it; a click on one drives there. Drive: the car, a chase camera;
@@ -76,7 +69,7 @@ const labels = Object.keys(CITIES).map((name) => {
   document.getElementById('labels').appendChild(b);
   return { b, at: roads.start(name) };
 });
-const hint = document.getElementById('hint'), google = document.getElementById('google');
+const hint = document.getElementById('hint');
 let view = 'globe';
 function setView(v) {
   view = v;
@@ -93,7 +86,6 @@ function setView(v) {
 function drive(name) {
   const middle = roads.start(name), from = near(middle, entries(roads.ways, name)[0], 12, R);
   car.put(from, middle.clone().sub(from));
-  open(name);
   setView('drive');
   chase(1);
 }
@@ -150,8 +142,6 @@ renderer.setAnimationLoop(() => {
   if (view === 'drive') { car.update(dt, held); chase(1 - Math.exp(-dt * 5)); }
   else { controls.update(); placeLabels(); }
   light();
-  for (const g of pieces.values()) g?.update(camera, renderer);
-  if (renderer.info.render.frame % 60 === 0) google.textContent = [...pieces.values()].filter(Boolean).map((g) => ' · 3D: ' + g.credit()).join('');
   renderer.render(scene, camera);
 });
-window.tinyEarth = { THREE, scene, camera, earth, roads, car, models, pieces, R, held, drive, globe };
+window.tinyEarth = { THREE, scene, camera, earth, roads, car, models, R, held, drive, globe };

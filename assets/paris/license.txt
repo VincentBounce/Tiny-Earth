@@ -1,0 +1,11 @@
+Model Information:
+* title:	Paris 3ds modele lowpoly
+* source:	https://sketchfab.com/3d-models/paris-3ds-modele-lowpoly-dc65d84288114c4591eea44e737551f9
+* author:	Kaibustu (https://sketchfab.com/kaibustu)
+
+Model License:
+* license type:	CC-BY-4.0 (http://creativecommons.org/licenses/by/4.0/)
+* requirements:	Author must be credited. Commercial use is allowed.
+
+If you use this 3D model in your project be sure to copy paste this credit wherever you share it:
+This work is based on "Paris 3ds modele lowpoly" (https://sketchfab.com/3d-models/paris-3ds-modele-lowpoly-dc65d84288114c4591eea44e737551f9) by Kaibustu (https://sketchfab.com/kaibustu) licensed under CC-BY-4.0 (http://creativecommons.org/licenses/by/4.0/)
