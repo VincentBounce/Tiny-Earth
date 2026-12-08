@@ -1,6 +1,6 @@
 // The cities: each far bigger than it is, a square grid of streets on its plain, its blocks built in its own manner
-// (Paris's cream fronts and grey mansards, London's brick rows, Rome's ochre and terracotta, Moscow's pastels, New York's
-// towers), its windows lit, its monument on a square in its middle, a lamp at each crossing. Streets are the car's ground;
+// (Paris's cream fronts and grey mansards, London's brick rows, Rome's ochre and terracotta, Moscow's pastels, the towers
+// of New York, Tokyo or Dubai…), its windows lit, its shops, its monument on a square in its middle, a lamp at each crossing. Streets are the car's ground;
 // buildings its walls. All known by construction: a point's street or block from its place in the grid.
 import * as THREE from 'three';
 import { PALETTE, GLOW, glow, box, frustum, gable, prism, quad, paint, moved, mesh } from './style.js';
@@ -63,7 +63,7 @@ export function building(r, w, d, floors, wall, roof, roofColor, lit = 0.4) {
   if (roof !== 'flat' && r() < 0.6) solid.push(box(0.5, 1.1, 0.5, roofColor, (r() - 0.5) * w * 0.6, H + 0.6, (r() - 0.5) * d * 0.4));
   return { solid, glow: lights };
 }
-// a tower of setbacks (New York): sections each narrower, a water tank on the lower ones
+// a tower of setbacks: sections each narrower, a water tank on the lower ones, a red light on the tall
 function tower(r, w, d, floors, wall) {
   const solid = [], lights = [];
   let y = 0, k = 1, f = floors;
@@ -93,7 +93,7 @@ const MANNERS = {
   sydney: { walls: [0xe8dcc8, 0xb9c8d6, 0xd6a888, 0x9fb0c4], roof: 0x6b6f86, floors: [10, 22], kind: 'tower' },
   rio: { walls: [0xf2c94c, 0x6fcf97, 0xf28c8c, 0x56ccf2, 0xf2f2e8], roof: 0xd0643c, floors: [2, 5], kind: 'hip' },
 };
-// a block in a manner: its buildings round a courtyard (or towers, New York's)
+// a block in a manner: its buildings round a courtyard, or (a manner of towers) one to four towers
 function block(r, manner, F) {
   const m = MANNERS[manner], solid = [], lights = [], pick = (a) => a[Math.floor(r() * a.length)];
   const add = (part, x, z, turn) => {
@@ -136,7 +136,7 @@ function park(r, F) {
 const lamp = (x, z) => [[prism(0.09, 3.2, 5, 0.7, PALETTE.lamp, x, 0, z)], [box(0.42, 0.3, 0.42, glow(0xffd9a0, 3.5), x, 3.2, z)]];
 
 // ── a city ───────────────────────────────────────────────────
-// returns { name, up, frame, half, group, inside(p), ground(p), blocked(p) }; p on the unit sphere
+// returns { name, up, frame, half, n, group, tall, inside(p), ground(p), blocked(p) }; p on the unit sphere
 export function makeCity(name) {
   const [at, n, manner, monument] = CITIES[name], up = fromLonLat(...at), s = spot(up), h = half(n), r = rand([...name].reduce((a, c) => a * 31 + c.charCodeAt(0), 7));
   const solid = [], lights = [], middle = Math.floor(n / 2), F = BLOCK - 2 * WALK, mark = LANDMARKS[monument]();

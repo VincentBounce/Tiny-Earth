@@ -155,7 +155,7 @@ function light() {
   sun.position.copy(sun.target.position).addScaledVector(sunDir, 300);
   sky.update(camera, car.p, sunDir);
 }
-// in Drive, the nearest city: its name, in it or how far (a car's length a few metres: about 2 km a unit), the way to it
+// in Drive, the nearest city: its name, in it or how far (the Earth's 6,371 km over R: about 2 km a unit), the way to it
 function guide() {
   const c = cities.reduce((a, b) => (b.up.angleTo(car.p) < a.up.angleTo(car.p) ? b : a)), d = c.up.angleTo(car.p) * R;
   document.getElementById('where').textContent = c.inside(car.p) ? c.name : `${c.name} · ${Math.max(1, Math.round((d - c.half) * 2))} km`;
