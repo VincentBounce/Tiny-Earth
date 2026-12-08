@@ -151,7 +151,7 @@ export function makeCity(name) {
     return a && b ? { i: a[0], j: b[0], x: a[1], z: b[1] } : { street: true };
   };
   return {
-    name, up, frame: s, half: h, group,
+    name, up, frame: s, half: h, group, manner,
     inside: (p) => place(p) !== null,
     ground: (p) => (place(p)?.street ? STREETS : STREETS + CURB),
     // a building's wall (or the monument) there

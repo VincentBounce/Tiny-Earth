@@ -1,6 +1,6 @@
 // Tiny Earth: a toy Earth at dusk, low-poly, its great cities far bigger than they are, joined by highways, driven round
 // in a car. Two modes: Earth (the whole globe, turned with the mouse; a click on a city drives there) and Drive.
-//   ?at=City: Drive there at once (else Earth)
+//   ?at=City: Drive there at once (else Earth); &tour: the camera round its monument instead of behind the car
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
@@ -140,14 +140,20 @@ function placeLabels() {
     b.style.transform = `translate(-50%, -100%) translate(${((v.x + 1) / 2) * innerWidth}px, ${((1 - v.y) / 2) * innerHeight - 8}px)`;
   }
 }
-// (?at=City: Drive there at once)
-const asked = cities.find((c) => c.name === new URLSearchParams(location.search).get('at'));
+// (?at=City: Drive there at once; &tour: round its monument)
+const query = new URLSearchParams(location.search), asked = cities.find((c) => c.name === query.get('at'));
+function tour(c, t) {
+  const a = t * 0.15, k = c.manner === 'newyork' ? 2.4 : 1, at = c.up.clone().multiplyScalar(R + 8 * k);
+  camera.position.copy(c.frame.dir(Math.cos(a) * 34 * k, Math.sin(a) * 34 * k)).multiplyScalar(R + 20 * k);
+  camera.up.copy(c.up); camera.lookAt(at);
+}
 car.put(cities[0].up, cities[0].frame.east);
 if (asked) drive(asked); else { toGlobe(); camera.position.copy(cities[0].up).applyAxisAngle(new THREE.Vector3(1, 0, 0), 0.25).multiplyScalar(R * 2.3); camera.lookAt(0, 0, 0); }
 const clock = new THREE.Clock();
 renderer.setAnimationLoop(() => {
   const dt = Math.min(clock.getDelta(), 0.05);
-  if (mode === 'drive') { car.update(dt, held); chase(1 - Math.exp(-dt * 5)); }
+  if (mode === 'drive' && asked && query.has('tour')) tour(asked, clock.elapsedTime);
+  else if (mode === 'drive') { car.update(dt, held); chase(1 - Math.exp(-dt * 5)); }
   else { controls.update(); placeLabels(); }
   light();
   composer.render();

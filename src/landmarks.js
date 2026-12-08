@@ -60,10 +60,11 @@ function colosseum() {
     const h = i > n * 0.55 && i < n * 0.8 ? 5.2 : 7.4;
     const a = p(a0, 1), b = p(a1, 1), mid = a.clone().add(b).multiplyScalar(0.5), len = a.distanceTo(b), turn = -Math.atan2(b.z - a.z, b.x - a.x);
     solid.push(box(len + 0.05, h, 1.1, stone).rotateY(turn).translate(mid.x, 0, mid.z));
-    for (let s = 0; s < (h > 6 ? 3 : 2); s++) {
-      const c = p(am, 1.0).multiplyScalar(1 + 0.56 / A);
-      lights.push(quad(len * 0.55, 1.3, glow(0xffb45e, 2.2), 0, 1.1 + s * 2.2, 0).rotateY(Math.PI / 2 - am).translate(c.x, 0, c.z));
-    }
+    // (its arches, lit from within: on the wall's outer face, along its normal)
+    const nx = Math.cos(am) / A, nz = Math.sin(am) / B, k = Math.hypot(nx, nz), c = p(am, 1).add(V(nx / k, 0, nz / k).multiplyScalar(0.57));
+    for (let s = 0; s < (h > 6 ? 3 : 2); s++)
+      lights.push(quad(len * 0.5, 1.4, glow(0xffb45e, 2.2), 0, 1.2 + s * 2.3, 0).rotateY(Math.atan2(nx, nz)).translate(c.x, 0, c.z));
+    solid.push(box(len + 0.05, 0.3, 1.3, 0xd2bd94).rotateY(turn).translate(mid.x, h, mid.z));
   }
   solid.push(prism(1, 0.3, 28, 1, 0xd9b37a).scale(A * 0.62, 1, B * 0.62));
   solid.push(prism(1, 3, 28, 1, 0xc9b28d).scale(A * 0.86, 1, B * 0.86));
