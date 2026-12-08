@@ -1,106 +1,99 @@
-// Tiny Earth: a toy globe, its great cities far bigger than they are, joined by highways, driven round in a car.
-//   ?at=City: Drive there at once (else the globe)
+// Tiny Earth: a toy Earth at dusk, low-poly, its great cities far bigger than they are, joined by highways, driven round
+// in a car. Two modes: Earth (the whole globe, turned with the mouse; a click on a city drives there) and Drive.
+//   ?at=City: Drive there at once (else Earth)
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+import { R, spot } from './world.js';
+import { PALETTE } from './style.js';
 import { loadEarth } from './earth.js';
-import { CITIES, SPAN, buildCities, entries, near } from './cities.js';
+import { CITIES, STREET, makeCity, half } from './cities.js';
 import { buildRoads } from './roads.js';
 import { makeCar } from './car.js';
-import { loadModel } from './model.js';
-import { landmarks } from './landmarks.js';
-import { loadPiece } from './pieces.js';
+import { makeSky, makeClouds } from './sky.js';
+import { fromLonLat } from './world.js';
 
-const R = 2400;          // the globe's radius, in the world's units (a car 2.2 long)
-
-// ── renderer, scene, camera, light ───────────────────────────
+// ── renderer, scene, camera, light, the bloom ────────────────
 const renderer = new THREE.WebGLRenderer({ antialias: true });
 renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
-renderer.outputColorSpace = THREE.SRGBColorSpace;
-renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 0.9;
 renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 document.body.appendChild(renderer.domElement);
 const scene = new THREE.Scene();
-scene.background = new THREE.Color(0x0b0e1a);
-const camera = new THREE.PerspectiveCamera(45, 1, 0.3, R * 6);
+const camera = new THREE.PerspectiveCamera(50, 1, 0.2, R * 30);
 scene.add(camera);
-scene.add(new THREE.HemisphereLight(0xd8e8ff, 0x50604a, 1.3));
-// the sun: in Drive, high in the car's south-west, its shadows round the car; over the globe, over the camera's shoulder
-const sun = new THREE.DirectionalLight(0xfff0dc, 2.4);
-Object.assign(sun.shadow.camera, { left: -60, right: 60, top: 60, bottom: -60, near: 1, far: 400 });
-sun.shadow.mapSize.set(2048, 2048); sun.shadow.bias = -0.0005; sun.shadow.normalBias = 0.05;
+// the dusk's light: violet from the sky, the low sun warm, its shadows long
+const sky0 = new THREE.HemisphereLight(0xa58cff, 0x2e2546, 0.75);
+scene.add(sky0);
+const sun = new THREE.DirectionalLight(PALETTE.sun, 2.2);
+Object.assign(sun.shadow.camera, { left: -70, right: 70, top: 70, bottom: -70, near: 1, far: 600 });
+sun.shadow.mapSize.set(2048, 2048); sun.shadow.bias = -0.0004; sun.shadow.normalBias = 0.04;
 scene.add(sun, sun.target);
-// the sky: in Drive, deep blue overhead to a pale haze at the horizon, the distance fading into it; over the globe, space
-const HAZE = 0xd3e4f1, SPACE = new THREE.Color(0x0b0e1a);
-const skyMap = (() => {
-  const cv = document.createElement('canvas'); cv.width = 2; cv.height = 256;
-  const g = cv.getContext('2d'), grad = g.createLinearGradient(0, 0, 0, 256);
-  grad.addColorStop(0, '#3f78c4'); grad.addColorStop(0.55, '#8fb8e3'); grad.addColorStop(1, '#' + HAZE.toString(16));
-  g.fillStyle = grad; g.fillRect(0, 0, 2, 256);
-  const t = new THREE.CanvasTexture(cv); t.colorSpace = THREE.SRGBColorSpace;
-  return t;
-})();
-const fog = new THREE.Fog(HAZE, 90, 520);
+const composer = new EffectComposer(renderer);
+const bloom = new UnrealBloomPass(new THREE.Vector2(256, 256), 0.55, 0.45, 1.05);
+composer.addPass(new RenderPass(scene, camera)); composer.addPass(bloom); composer.addPass(new OutputPass());
 
 // ── the world ────────────────────────────────────────────────
-const earth = await loadEarth(Object.values(CITIES).map(([[lon, lat]]) => [lon, lat, SPAN]));
-scene.add(earth.mesh(R));
-// the cities' ready-made pieces
-const pieces = new Map();
-for (const name of Object.keys(CITIES)) {
-  const piece = await loadPiece(name, CITIES[name][0], earth, R);
-  if (piece) { pieces.set(name, piece); scene.add(piece.group); }
-}
-const roads = buildRoads(earth, R, [...pieces.values()]);
+const plains = Object.entries(CITIES).map(([, [at, n]]) => ({ at, up: fromLonLat(...at), r: half(n) * Math.SQRT2 + 4 }));
+const earth = await loadEarth(plains);
+const { land, water, air } = earth.meshes();
+scene.add(land, water, air);
+const cities = Object.keys(CITIES).map(makeCity);
+for (const c of cities) scene.add(c.group);
+const roads = buildRoads(earth, cities);
 scene.add(roads.group);
-const models = new Map(landmarks().map((m) => [m.name, m]));
-models.set('veh_car1', await loadModel('veh_car1', 'assets/mmmm/veh_car1.vox'));
-const cities = buildCities(earth, models, R, roads.ways);
-scene.add(cities);
-const car = makeCar(earth, roads, [...pieces.values()], R, models.get('veh_car1'));
+const sky = makeSky();
+scene.add(sky.dome, sky.stars, sky.space);
+scene.add(makeClouds(cities.map((c) => c.up), earth));
+const car = makeCar(earth, roads, cities);
 scene.add(car.group);
-// (our blocks not where a piece is)
-for (const name of pieces.keys()) cities.getObjectByName(name).visible = false;
-// ── the two views ────────────────────────────────────────────
-// the globe: turned with the mouse, each city's name on it; a click on one drives there. Drive: the car, a chase camera;
-// Escape or M back to the globe
+const haze = new THREE.Fog(PALETTE.haze, 160, 1500);
+
+// ── the two modes ────────────────────────────────────────────
 const controls = new OrbitControls(camera, renderer.domElement);
-Object.assign(controls, { enableDamping: true, enablePan: false, minDistance: R * 1.08, maxDistance: R * 4, rotateSpeed: 0.4 });
-const labels = Object.keys(CITIES).map((name) => {
+Object.assign(controls, { enableDamping: true, enablePan: false, minDistance: R * 1.06, maxDistance: R * 4, rotateSpeed: 0.35, zoomSpeed: 0.8 });
+const labels = cities.map((c) => {
   const b = document.createElement('button');
-  b.className = 'city'; b.textContent = name; b.title = 'Drive into ' + name;
-  b.onclick = () => drive(name);
+  b.className = 'chip'; b.textContent = c.name; b.title = 'Drive in ' + c.name;
+  b.onclick = () => drive(c);
   document.getElementById('labels').appendChild(b);
-  return { b, at: roads.start(name) };
+  return { b, c };
 });
-const hint = document.getElementById('hint');
-let view = 'globe';
-function setView(v) {
-  view = v;
-  controls.enabled = v === 'globe';
-  document.getElementById('labels').hidden = v !== 'globe';
-  document.getElementById('toGlobe').hidden = v === 'globe';
-  hint.textContent = v === 'globe' ? 'Drag to turn the globe · wheel to zoom · click a city to drive there'
-    : 'Arrows or WASD to drive · fast on the highways, slow off them · Escape for the globe';
-  camera.near = v === 'globe' ? 5 : 0.3; camera.updateProjectionMatrix();
-  scene.background = v === 'globe' ? SPACE : skyMap;
-  scene.fog = v === 'globe' ? null : fog;
-  sun.castShadow = v === 'drive';
+const hint = document.getElementById('hint'), toEarth = document.getElementById('toEarth');
+toEarth.onclick = () => toGlobe();
+let mode = 'earth';
+function setMode(m) {
+  mode = m;
+  controls.enabled = m === 'earth';
+  document.getElementById('labels').hidden = m !== 'earth';
+  toEarth.hidden = m === 'earth';
+  hint.textContent = m === 'earth' ? 'Drag to turn the Earth · wheel to zoom · click a city to drive there'
+    : 'Arrows or WASD to drive · Escape for the Earth';
+  camera.near = m === 'earth' ? 10 : 0.2; camera.updateProjectionMatrix();
+  scene.background = new THREE.Color(PALETTE.space);
+  scene.fog = m === 'earth' ? null : haze;
+  sky.dome.visible = sky.stars.visible = m === 'drive';
+  sky.space.visible = air.visible = m === 'earth';
+  sun.castShadow = m === 'drive';
+  // (over the Earth, its night side dark but for the cities' lights)
+  sky0.intensity = m === 'earth' ? 0.3 : 0.75;
 }
-// the car coming into a city by its first way in, facing its square, just off its piece
-function drive(name) {
-  const middle = roads.start(name), angle = entries(roads.ways, name)[0];
-  let d = 12;
-  while ([...pieces.values()].some((c) => c.inside(near(middle, angle, d, R)))) d += 1;
-  const from = near(middle, angle, d + 4, R);
-  car.put(from, middle.clone().sub(from));
-  setView('drive');
+// the car coming into a city by its first highway, just off its square, facing its middle; with none, on its south street
+function drive(c) {
+  const angles = roads.ways(c), a = angles.length ? angles[0] : -Math.PI / 2, d = c.half + 8;
+  const at = angles.length ? c.frame.dir(Math.cos(a) * d, -Math.sin(a) * d) : c.frame.dir(0, c.half - STREET / 2);
+  car.put(at, angles.length ? c.up.clone().sub(at) : c.frame.dir(1, c.half - STREET / 2).sub(at));
+  setMode('drive');
   chase(1);
 }
-document.getElementById('toGlobe').onclick = () => globe();
-function globe() {
+function toGlobe() {
   camera.up.set(0, 1, 0);
-  camera.position.copy(car.p).multiplyScalar(R * 2.4);
-  setView('globe');
+  camera.position.copy(car.p).multiplyScalar(R * 2.3);
+  camera.lookAt(0, 0, 0);
+  setMode('earth');
 }
 
 // ── the keys, the frame ──────────────────────────────────────
@@ -108,48 +101,55 @@ const KEYS = { ArrowUp: 'up', KeyW: 'up', ArrowDown: 'down', KeyS: 'down', Arrow
 const held = {};
 addEventListener('keydown', (e) => {
   if (KEYS[e.code]) { held[KEYS[e.code]] = true; e.preventDefault(); }
-  if ((e.code === 'Escape' || e.code === 'KeyM') && view === 'drive') globe();
+  if ((e.code === 'Escape' || e.code === 'KeyM') && mode === 'drive') toGlobe();
 });
 addEventListener('keyup', (e) => { if (KEYS[e.code]) held[KEYS[e.code]] = false; });
 function layout() {
-  renderer.setSize(innerWidth, innerHeight);
+  renderer.setSize(innerWidth, innerHeight); composer.setSize(innerWidth, innerHeight);
   camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix();
 }
 layout();
 addEventListener('resize', layout);
-// the chase camera: behind the car and over it, looking a little ahead
-const BEHIND = 11, OVER = 6, AHEAD = 4;
+// the chase camera: behind the car and over it, looking a little ahead; further back as it goes faster
 function chase(k) {
-  const at = car.p.clone().multiplyScalar(R + 1);
-  camera.position.lerp(at.clone().addScaledVector(car.p, OVER).addScaledVector(car.h, -BEHIND), k);
+  const at = car.p.clone().multiplyScalar(R + 1), back = 7 + Math.abs(car.speed()) * 0.08;
+  camera.position.lerp(at.clone().addScaledVector(car.p, 3 + back * 0.25).addScaledVector(car.h, -back), k);
   camera.up.lerp(car.p, k).normalize();
-  camera.lookAt(at.addScaledVector(car.h, AHEAD));
+  camera.lookAt(at.addScaledVector(car.h, 6));
 }
+// the sun: in Drive low in the car's west, its shadows round the car; over the Earth, from beside the camera
+const sunDir = new THREE.Vector3();
 function light() {
-  if (view === 'globe') { sun.position.copy(camera.position).applyAxisAngle(camera.up, 0.5).multiplyScalar(1.2); sun.target.position.set(0, 0, 0); return; }
-  const at = car.p.clone().multiplyScalar(R), east = new THREE.Vector3(0, 1, 0).cross(car.p).normalize(), north = car.p.clone().cross(east);
-  sun.target.position.copy(at);
-  sun.position.copy(at).addScaledVector(car.p, 160).addScaledVector(east, -70).addScaledVector(north, -90);
+  if (mode === 'earth') {
+    sun.position.copy(camera.position).applyAxisAngle(camera.up, 1.5).multiplyScalar(1.2); sun.target.position.set(0, 0, 0);
+    return;
+  }
+  const s = spot(car.p);
+  sunDir.copy(car.p).multiplyScalar(0.32).addScaledVector(s.east, -0.85).addScaledVector(s.south, 0.4).normalize();
+  sun.target.position.copy(car.p).multiplyScalar(R);
+  sun.position.copy(sun.target.position).addScaledVector(sunDir, 300);
+  sky.update(camera, car.p, sunDir);
 }
-// each city's name where the city is, on the globe's side toward the camera
+// each city's name where it is, on the Earth's side toward the camera
 const v = new THREE.Vector3();
 function placeLabels() {
   const eye = camera.position.clone().normalize();
-  for (const { b, at } of labels) {
-    v.copy(at).multiplyScalar(R + 2).project(camera);
-    b.hidden = at.dot(eye) < 0.25;
-    b.style.transform = `translate(-50%, -100%) translate(${((v.x + 1) / 2) * innerWidth}px, ${((1 - v.y) / 2) * innerHeight - 6}px)`;
+  for (const { b, c } of labels) {
+    v.copy(c.up).multiplyScalar(R + 30).project(camera);
+    b.hidden = c.up.dot(eye) < 0.3;
+    b.style.transform = `translate(-50%, -100%) translate(${((v.x + 1) / 2) * innerWidth}px, ${((1 - v.y) / 2) * innerHeight - 8}px)`;
   }
 }
 // (?at=City: Drive there at once)
-const asked = new URLSearchParams(location.search).get('at');
-if (CITIES[asked]) drive(asked); else { car.put(roads.start('Paris'), new THREE.Vector3(1, 0, 0)); globe(); camera.position.copy(roads.start('Paris')).multiplyScalar(R * 2.4); }
+const asked = cities.find((c) => c.name === new URLSearchParams(location.search).get('at'));
+car.put(cities[0].up, cities[0].frame.east);
+if (asked) drive(asked); else { toGlobe(); camera.position.copy(cities[0].up).applyAxisAngle(new THREE.Vector3(1, 0, 0), 0.25).multiplyScalar(R * 2.3); camera.lookAt(0, 0, 0); }
 const clock = new THREE.Clock();
 renderer.setAnimationLoop(() => {
   const dt = Math.min(clock.getDelta(), 0.05);
-  if (view === 'drive') { car.update(dt, held); chase(1 - Math.exp(-dt * 5)); }
+  if (mode === 'drive') { car.update(dt, held); chase(1 - Math.exp(-dt * 5)); }
   else { controls.update(); placeLabels(); }
   light();
-  renderer.render(scene, camera);
+  composer.render();
 });
-window.tinyEarth = { THREE, scene, camera, earth, roads, car, models, pieces, R, held, drive, globe };
+window.tinyEarth = { THREE, scene, camera, earth, roads, cities, car, R, held, drive, toGlobe, renderer };

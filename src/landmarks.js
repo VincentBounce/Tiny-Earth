@@ -1,177 +1,104 @@
-// Landmarks: models drawn by code, voxel by voxel (a voxel PX): the cities' monuments and their blocks of buildings.
-import { modelOf } from './model.js';
+// The cities' monuments, low-poly, standing on y = 0 at the origin, each { solid, glow, r }: its shapes, those that glow
+// (lights, clock faces), the radius the car keeps out of.
+import * as THREE from 'three';
+import { PALETTE, glow, box, frustum, prism, lathe, beam, quad } from './style.js';
 
-// a model being drawn, of size X × Y × Z: boxes and voxels of colours (hex); then { size, voxels, palette } as a .vox's
-function canvas(X, Y, Z) {
-  const cell = new Uint8Array(X * Y * Z), colours = [];
-  const index = (hex) => { let i = colours.indexOf(hex); if (i < 0) i = colours.push(hex) - 1; return i + 1; };
-  const set = (x, y, z, hex) => {
-    x = Math.round(x); y = Math.round(y); z = Math.round(z);
-    if (x >= 0 && y >= 0 && z >= 0 && x < X && y < Y && z < Z) cell[x + X * (y + Y * z)] = hex === null ? 0 : index(hex);
-  };
-  // a box [x0, x1) × [y0, y1) × [z0, z1); paint(x, y, z) its colour there (on its outside: inside is never seen)
-  const box = (x0, y0, z0, x1, y1, z1, paint) => {
-    for (let z = z0; z < z1; z++) for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) set(x, y, z, typeof paint === 'function' ? paint(x, y, z) : paint);
-  };
-  const done = () => {
-    const voxels = [];
-    cell.forEach((c, i) => { if (c) voxels.push(i % X, ((i / X) | 0) % Y, (i / (X * Y)) | 0, c); });
-    const palette = new Uint8Array(1024);
-    colours.forEach((h, i) => palette.set([h >> 16, (h >> 8) & 255, h & 255, 255], i * 4));
-    return { size: [X, Y, Z], voxels: new Uint8Array(voxels), palette };
-  };
-  return { set, box, done };
+const V = (x, y, z) => new THREE.Vector3(x, y, z);
+
+// the Eiffel Tower: four legs to a first floor, four to a second, a tapering top and its spire; gold lights up its edges
+function eiffel() {
+  const bronze = 0x9a6b4f, solid = [], lights = [], gold = glow(0xffc46b, 2.6);
+  for (const [sx, sz] of [[1, 1], [1, -1], [-1, 1], [-1, -1]]) {
+    solid.push(beam(V(sx * 5.6, 0, sz * 5.6), V(sx * 2.7, 7, sz * 2.7), 1.3, bronze));
+    solid.push(beam(V(sx * 2.6, 7.6, sz * 2.6), V(sx * 1.25, 15, sz * 1.25), 0.8, bronze));
+    for (let t = 0; t <= 1; t += 0.125) {
+      lights.push(box(0.22, 0.22, 0.22, gold, sx * (5.6 - 2.9 * t) * 1.08, 7 * t, sz * (5.6 - 2.9 * t) * 1.08));
+      lights.push(box(0.18, 0.18, 0.18, gold, sx * (2.6 - 1.35 * t) * 1.15, 7.6 + 7.4 * t, sz * (2.6 - 1.35 * t) * 1.15));
+    }
+  }
+  // (its arches: a beam across each side under the first floor)
+  for (const a of [0, Math.PI / 2, Math.PI, -Math.PI / 2]) {
+    const c = Math.cos(a), s = Math.sin(a);
+    solid.push(beam(V(c * 4 - s * 4, 3.6, s * 4 + c * 4), V(c * 4 + s * 4, 3.6, s * 4 - c * 4), 0.5, bronze));
+  }
+  solid.push(box(7.4, 0.7, 7.4, bronze, 0, 7), box(3.6, 0.5, 3.6, bronze, 0, 15));
+  solid.push(frustum(2.6, 10.5, 2.6, 0.25, bronze, 0, 15.5), box(0.9, 1, 0.9, bronze, 0, 26), prism(0.12, 3.5, 6, 0.3, bronze, 0, 27));
+  for (let y = 16; y < 26; y += 1.3) {
+    const w = (2.6 - ((y - 15.5) / 10.5) * 1.95) / 2 + 0.05;
+    for (const [x, z] of [[w, w], [w, -w], [-w, w], [-w, -w]]) lights.push(box(0.16, 0.16, 0.16, gold, x, y, z));
+  }
+  lights.push(box(0.6, 0.6, 0.6, glow(0xfff2c0, 4), 0, 30.4));
+  return { solid, glow: lights, r: 6.4 };
 }
 
-// a box's facade: windows (glass) where the wall's run u along it and the height z fall on the pattern
-const facade = (x0, y0, x1, y1, wall, glass, every = 3, floor = 4) => (x, y, z) => {
-  const u = x === x0 || x === x1 - 1 ? y : x;
-  return (x === x0 || x === x1 - 1 || y === y0 || y === y1 - 1) && u % every !== 0 && z % floor !== 0 ? glass : wall;
-};
-// a repeatable draw from a seed, in [0, 1)
-const rand = (seed) => () => ((seed = (seed * 16807) % 2147483647) - 1) / 2147483646;
-
-const DRAW = {
-  // the Empire State Building: setbacks, then a spire
-  ny_empire() {
-    const c = canvas(48, 40, 196), stone = 0xcfc6b0, glass = 0x5b6673;
-    for (const [w, d, z0, z1] of [[48, 40, 0, 22], [36, 28, 22, 96], [28, 22, 96, 124], [18, 14, 124, 146], [10, 8, 146, 160], [6, 6, 160, 168]]) {
-      const x0 = (48 - w) / 2, y0 = (40 - d) / 2;
-      c.box(x0, y0, z0, x0 + w, y0 + d, z1, facade(x0, y0, x0 + w, y0 + d, stone, glass, 3, 3));
-    }
-    c.box(23, 19, 168, 25, 21, 196, 0xd8dde3);
-    return c.done();
-  },
-  // the Statue of Liberty: a pedestal, a robe, the torch raised
-  ny_liberty() {
-    const c = canvas(32, 32, 96), green = 0x6fae9c, stone = 0xbfb4a0;
-    c.box(4, 4, 0, 28, 28, 14, stone); c.box(9, 9, 14, 23, 23, 32, (x, y, z) => (z % 6 === 0 ? 0xa99f8c : stone));
-    for (let z = 32; z < 72; z++) { const r = 6.5 - (z - 32) * 0.08; for (let y = 0; y < 32; y++) for (let x = 0; x < 32; x++) if (Math.hypot(x - 15.5, y - 15.5) < r) c.set(x, y, z, green); }
-    for (let z = 72; z < 79; z++) for (let y = 13; y < 19; y++) for (let x = 13; x < 19; x++) if (Math.hypot(x - 15.5, y - 15.5, (z - 75) * 0.9) < 3.4) c.set(x, y, z, green);
-    for (const [dx, dy] of [[0, 4], [3, 3], [-3, 3], [4, 0], [-4, 0]]) c.box(15 + dx, 15 + dy, 77, 17 + dx, 17 + dy, 81, green);
-    c.box(20, 14, 64, 23, 17, 88, green);            // the arm
-    c.box(19, 13, 88, 24, 18, 90, 0xb08d3c); c.box(20, 14, 90, 23, 17, 95, 0xf2c14e);   // the torch, its flame
-    c.box(8, 13, 54, 11, 19, 64, 0x5e9a88);          // the tablet
-    return c.done();
-  },
-  // the Eiffel Tower: four legs bending in to one mast, braced in a lattice, its floors
-  paris_eiffel() {
-    const H = 184, S = 60, m = (S - 1) / 2, c = canvas(S, S, H), iron = 0x7a6650, deck = 0x55483a;
-    const half = (z) => 2 + 27 * (1 - z / 150) ** 2.1;
-    for (let z = 0; z < 150; z++) {
-      const w = half(z), t = Math.max(1.6, w * 0.26);
-      for (let a = -w; a <= w; a += 0.5) {
-        for (const s of [-1, 1]) {
-          const leg = Math.abs(a) > w - t, low = z < 42 - 18 * (Math.abs(a) / w) ** 2;   // (the arch under the first floor)
-          const brace = (Math.round(a + z) % 5 === 0 || Math.round(a - z) % 5 === 0) && !low;
-          if (leg || brace) { c.set(m + a, m + s * w, z, iron); c.set(m + s * w, m + a, z, iron); }
-        }
-      }
-    }
-    for (const [z, thick] of [[44, 4], [96, 3], [146, 3]]) {
-      const w = half(z) + 2;
-      c.box(m - w, m - w, z, m + w + 1, m + w + 1, z + thick, (x, y) => (Math.abs(x - m) > w - 3 || Math.abs(y - m) > w - 3 ? deck : iron));
-    }
-    c.box(m - 2, m - 2, 149, m + 3, m + 3, 166, iron); c.box(m - 1, m - 1, 166, m + 2, m + 2, H, 0x9a8a70);
-    return c.done();
-  },
-  // the Arc de Triomphe: a block, its great arch, the small one across
-  paris_arc() {
-    const c = canvas(46, 24, 52), stone = 0xd8cfb8;
-    c.box(0, 0, 0, 46, 24, 52, (x, y, z) => (z >= 40 && z < 42 ? 0xbfb399 : stone));
-    for (let z = 0; z < 32; z++) for (let x = 0; x < 46; x++) if (Math.abs(x - 22.5) < 8.5 && (z < 22 || Math.hypot(x - 22.5, (z - 22) * 0.85) < 8.5)) c.box(x, 0, z, x + 1, 24, z + 1, null);
-    for (let z = 0; z < 20; z++) for (let y = 0; y < 24; y++) if (Math.abs(y - 11.5) < 4.5 && (z < 14 || Math.hypot(y - 11.5, z - 14) < 4.5)) c.box(0, y, z, 46, y + 1, z + 1, null);
-    return c.done();
-  },
-};
-// old towns' blocks: buildings round a courtyard, shops under, a roof up to a ridge; their stone and roof (Paris's:
-// Haussmann's cream stone and zinc)
-const courtyard = (h, seed, stone = 0xe4d8bc, zinc = 0x6d7a88, glass = 0x4a5560) => () => {
-  const r = rand(seed), S = 60, c = canvas(S, S, h + 10);
-  const d = 15 + Math.floor(r() * 4), walls = facade(0, 0, S, S, stone, glass, 4, 6), inner = facade(d - 1, d - 1, S - d + 1, S - d + 1, stone, glass, 4, 6);
-  c.box(0, 0, 0, S, S, h, (x, y, z) => (z < 6 ? (x % 4 === 1 || y % 4 === 1 ? 0x3f3a36 : 0xb8a888) : walls(x, y, z) === glass || inner(x, y, z) === glass ? glass : stone));
-  c.box(d, d, 0, S - d, S - d, h, null);               // the courtyard
-  // the roof: each layer the building's depth less one on both sides, up to its ridge
-  for (let k = 0; k < d / 2; k++) { c.box(k, k, h + k, S - k, S - k, h + k + 1, zinc); c.box(d - k, d - k, h + k, S - d + k, S - d + k, h + k + 1, null); }
-  return c.done();
-};
-// New York's blocks: four towers of a seed's heights, glass, steel or brick
-const towers = (seed) => () => {
-  const r = rand(seed), c = canvas(64, 64, 170);
-  const kinds = [[0x5d86a8, 0x9fc3dd, 2, 3], [0x8a8f96, 0xc9d3dc, 3, 3], [0x8b5a45, 0x2f3a45, 3, 4], [0x3e4a56, 0x7aa0bf, 2, 2]];
-  for (const [x0, y0] of [[2, 2], [34, 2], [2, 34], [34, 34]]) {
-    const h = 50 + Math.floor(r() * 115), [wall, glass, every, floor] = kinds[Math.floor(r() * kinds.length)], w = 24 + Math.floor(r() * 5);
-    c.box(x0, y0, 0, x0 + w, y0 + w, Math.round(h * 0.7), facade(x0, y0, x0 + w, y0 + w, wall, glass, every, floor));
-    c.box(x0 + 3, y0 + 3, Math.round(h * 0.7), x0 + w - 3, y0 + w - 3, h, facade(x0 + 3, y0 + 3, x0 + w - 3, y0 + w - 3, wall, glass, every, floor));
+// Big Ben: a tall tower, its four clock faces lit, its belfry and spire; Parliament's long front beside it
+function bigben() {
+  const stone = 0xd8bf86, roof = 0x4b5a6a, solid = [], lights = [];
+  solid.push(box(3.4, 15, 3.4, stone), box(3.9, 4.2, 3.9, stone, 0, 15), box(3.4, 2.2, 3.4, stone, 0, 19.2));
+  solid.push(frustum(3.4, 5.2, 3.4, 0.05, roof, 0, 21.4), prism(0.1, 1.6, 6, 0.2, 0xe7c25a, 0, 26.6));
+  for (const a of [0, Math.PI / 2, Math.PI, -Math.PI / 2]) {
+    const face = quad(2.4, 2.4, glow(0xfff1c8, 2.4), 0, 17.1, 1.97).rotateY(a), hand = quad(0.18, 1, PALETTE.dark, 0, 17.4, 1.99).rotateY(a);
+    lights.push(face); solid.push(hand);
+    for (let y = 1.5; y < 14; y += 1.6) lights.push(quad(0.5, 0.9, glow(PALETTE.window, 2), 0, y, 1.72).rotateY(a));
   }
-  return c.done();
-};
-// a round thing's colour by its angle round (x, y) and its height: two colours in stripes winding up
-const stripes = (cx, cy, [a, b], turns = 6) => (x, y, z) => (Math.floor((Math.atan2(y - cy, x - cx) / Math.PI) * turns + z / 3) & 1 ? a : b);
-// a solid of revolution round (cx, cy) from z0, its radius r(t) at t in [0, 1] up its height h
-function turned(c, cx, cy, z0, h, r, paint) {
-  for (let z = 0; z < h; z++) {
-    const rr = r(z / h);
-    for (let y = Math.floor(cy - rr); y <= cy + rr; y++) for (let x = Math.floor(cx - rr); x <= cx + rr; x++) if (Math.hypot(x - cx, y - cy) <= rr) c.set(x, y, z0 + z, paint(x, y, z0 + z));
+  // (Parliament: a long front with small towers)
+  solid.push(box(13, 4.5, 3.6, stone, -2, 0, 5), frustum(13, 1.4, 3.6, 0.6, roof, -2, 4.5, 5));
+  for (let x = -8; x <= 4; x += 3) {
+    solid.push(box(0.9, 6.5, 0.9, stone, x, 0, 6.9), frustum(0.9, 1.2, 0.9, 0.05, roof, x, 6.5, 6.9));
+    for (let y = 0.8; y < 4; y += 1.3) lights.push(quad(0.5, 0.7, glow(PALETTE.window, 2), x + 1.4, y, 6.82));
   }
+  return { solid, glow: lights, r: 3.2 };
 }
-const onion = (w) => (t) => (t < 0.75 ? w * Math.sin(Math.PI * (0.25 + t)) ** 0.6 : w * 0.7 * (1 - (t - 0.75) / 0.25) ** 1.4);
 
-Object.assign(DRAW, {
-  // Big Ben: the clock tower at the end of the Houses of Parliament
-  london_bigben() {
-    const c = canvas(64, 24, 150), stone = 0xc9a86a, dark = 0xa88a52;
-    c.box(0, 4, 0, 50, 20, 26, (x, y, z) => (x % 4 === 0 || z % 7 === 0 ? dark : stone));
-    for (let x = 1; x < 50; x += 6) c.box(x, 4, 26, x + 2, 6, 32, dark), c.box(x, 18, 26, x + 2, 20, 32, dark);
-    c.box(48, 5, 0, 62, 19, 104, (x, y, z) => ((x + y) % 3 === 0 ? dark : stone));
-    // the four clocks, their hands at ten past ten
-    for (const x of [47, 62]) { c.box(x, 6, 80, x + 1, 18, 94, 0xf2efe6); c.box(x, 11, 87, x + 1, 13, 92, 0x1d1d1d); c.box(x, 12, 87, x + 1, 16, 88, 0x1d1d1d); }
-    for (const y of [4, 19]) { c.box(49, y, 80, 61, y + 1, 94, 0xf2efe6); c.box(54, y, 87, 56, y + 1, 92, 0x1d1d1d); c.box(55, y, 87, 59, y + 1, 88, 0x1d1d1d); }
-    c.box(49, 6, 104, 61, 18, 114, (x, y, z) => (z % 3 === 0 ? 0x3d4a45 : stone));
-    for (let k = 0; k < 28; k++) c.box(48 + k / 4, 5 + k / 4, 114 + k, 62 - k / 4, 19 - k / 4, 115 + k, 0x3d4a45);
-    c.box(54, 11, 142, 56, 13, 150, 0xd9b44a);
-    return c.done();
-  },
-  // the Colosseum: an oval of arcades, broken lower on one side, its tiers of seats round the arena
-  rome_colosseum() {
-    const c = canvas(64, 52, 42), stone = 0xd8c7a0, shade = 0xb7a47c, cx = 31.5, cy = 25.5;
-    const e = (x, y, a, b) => ((x - cx) / a) ** 2 + ((y - cy) / b) ** 2;
-    for (let y = 0; y < 52; y++) for (let x = 0; x < 64; x++) {
-      const out = e(x, y, 31, 25), wall = e(x, y, 28, 22), arena = e(x, y, 17, 11), th = Math.atan2(y - cy, x - cx);
-      if (out > 1) continue;
-      const top = th > 0.3 && th < 1.9 ? 26 : 40;   // (the broken side)
-      if (arena <= 1) { c.box(x, y, 0, x + 1, y + 1, 2, 0xcfb27a); continue; }
-      if (wall > 1) {
-        const k = (th / (2 * Math.PI)) * 64, f = k - Math.floor(k);
-        for (let z = 0; z < top; z++) c.set(x, y, z, f > 0.3 && f < 0.75 && z % 10 > 1 && z % 10 < 8 ? null : z % 10 === 0 ? shade : stone);
-      } else {
-        const d = Math.sqrt(arena) - 1, t = d / (d + 1 - Math.sqrt(wall));   // (0 at the arena, 1 at the wall)
-        c.box(x, y, 0, x + 1, y + 1, Math.min(top - 4, 3 + 3 * Math.round(9 * t)), (xx, yy, z) => (z % 3 === 2 ? shade : stone));
-      }
+// the Colosseum: an oval of three storeys of arches, lit from within; its arena inside
+function colosseum() {
+  const stone = 0xe6d2a8, solid = [], lights = [], n = 28, A = 7.2, B = 5.6;
+  for (let i = 0; i < n; i++) {
+    const a0 = (i / n) * Math.PI * 2, a1 = ((i + 1) / n) * Math.PI * 2, am = (a0 + a1) / 2;
+    const p = (a, k) => V(Math.cos(a) * A * k, 0, Math.sin(a) * B * k);
+    // (a piece of its wall: the outer face, one storey lower on its broken side)
+    const h = i > n * 0.55 && i < n * 0.8 ? 5.2 : 7.4;
+    const a = p(a0, 1), b = p(a1, 1), mid = a.clone().add(b).multiplyScalar(0.5), len = a.distanceTo(b), turn = -Math.atan2(b.z - a.z, b.x - a.x);
+    solid.push(box(len + 0.05, h, 1.1, stone).rotateY(turn).translate(mid.x, 0, mid.z));
+    for (let s = 0; s < (h > 6 ? 3 : 2); s++) {
+      const c = p(am, 1.0).multiplyScalar(1 + 0.56 / A);
+      lights.push(quad(len * 0.55, 1.3, glow(0xffb45e, 2.2), 0, 1.1 + s * 2.2, 0).rotateY(Math.PI / 2 - am).translate(c.x, 0, c.z));
     }
-    return c.done();
-  },
-  // Saint Basil's Cathedral: a tent spire among onion domes of striped colours, on a brick base
-  moscow_basil() {
-    const c = canvas(52, 52, 104), brick = 0xa8432f, white = 0xece6da, m = 25.5;
-    c.box(4, 4, 0, 48, 48, 14, (x, y, z) => (z % 4 === 0 ? white : brick));
-    turned(c, m, m, 14, 46, () => 6.5, (x, y, z) => (z % 6 < 2 ? white : brick));
-    turned(c, m, m, 60, 34, (t) => 6.5 * (1 - t) + 0.6, stripes(m, m, [0x3f8a4c, 0xd9b44a], 4));
-    c.box(25, 25, 94, 27, 27, 104, 0xd9b44a);
-    const domes = [[[11, 11], [0xc2352b, 0x3f8a4c]], [[40, 11], [0x2f5fa8, 0xece6da]], [[11, 40], [0xd9b44a, 0x3f8a4c]], [[40, 40], [0xc2352b, 0xece6da]]];
-    for (const [[x, y], cols] of domes) {
-      turned(c, x, y, 14, 22, () => 4.5, (xx, yy, z) => (z % 5 === 0 ? white : brick));
-      turned(c, x, y, 36, 18, onion(6.5), stripes(x, y, cols));
-      c.box(x - 0.5, y - 0.5, 54, x + 1.5, y + 1.5, 60, 0xd9b44a);
-    }
-    return c.done();
-  },
-  ny_towers1: towers(7), ny_towers2: towers(31), ny_towers3: towers(53), london_city: towers(91),
-  paris_block1: courtyard(30, 11), paris_block2: courtyard(34, 23),
-  london_block1: courtyard(24, 5, 0x9a4b38, 0x4b4f58, 0x2f3640), london_block2: courtyard(28, 17, 0x8c4a3c, 0x4b4f58, 0x2f3640),
-  rome_block1: courtyard(22, 3, 0xd99a5b, 0xb5532f, 0x5a3a2a), rome_block2: courtyard(20, 29, 0xe0b070, 0xb5532f, 0x5a3a2a),
-  moscow_block1: courtyard(28, 13, 0xe8d28a, 0x4f7a5a, 0x3d4a56), moscow_block2: courtyard(32, 41, 0xd9c1d8, 0x4f6a7a, 0x3d4a56),
-});
+  }
+  solid.push(prism(1, 0.3, 28, 1, 0xd9b37a).scale(A * 0.62, 1, B * 0.62));
+  solid.push(prism(1, 3, 28, 1, 0xc9b28d).scale(A * 0.86, 1, B * 0.86));
+  return { solid, glow: lights, r: 7.8 };
+}
 
-// every landmark, as models
-export const landmarks = () => Object.entries(DRAW).map(([name, draw]) => modelOf(name, draw()));
+// Saint Basil's: a tall tent-roofed tower among smaller ones, each crowned with a striped onion dome
+function basil() {
+  const brick = 0xc4513f, cream = 0xf1e2c8, solid = [], lights = [];
+  const onion = (r, y, x, z, color) => lathe([[0.01, 0], [r * 0.8, 0.2 * r], [r * 1.25, 0.8 * r], [r, 1.5 * r], [r * 0.35, 2.2 * r], [0.05, 2.9 * r]], 8, color, x, y, z);
+  solid.push(prism(1.6, 9, 8, 1, brick), prism(1.4, 1, 8, 1, cream, 0, 9), prism(1.4, 6, 8, 0.12, 0x3f8a5a, 0, 10), onion(0.5, 16, 0, 0, 0xe8b84a));
+  const colors = [0x2f7fc8, 0x3fa35a, 0xe8b84a, 0xd9473c, 0x7a4fb0, 0x2fa8a0, 0xe86a3c, 0x3f8a5a];
+  for (let i = 0; i < 8; i++) {
+    const a = (i / 8) * Math.PI * 2, d = i % 2 ? 3.2 : 4.3, h = i % 2 ? 6 : 4.5, x = Math.cos(a) * d, z = Math.sin(a) * d, r = i % 2 ? 0.95 : 1.15;
+    solid.push(prism(r, h, 8, 1, i % 2 ? cream : brick, x, 0, z), onion(r * 1.05, h, x, z, colors[i]));
+    for (let y = 1; y < h - 1; y += 1.6) lights.push(quad(0.35, 0.7, glow(PALETTE.window, 2), 0, y, r + 0.03).rotateY(Math.PI / 2 - a).translate(x, 0, z));
+  }
+  return { solid, glow: lights, r: 5.6 };
+}
+
+// the Empire State Building: its setbacks, its windows lit, its top in coloured light and its mast
+function empire() {
+  const stone = 0xc9c1b4, solid = [], lights = [];
+  const sections = [[12, 6], [9, 24], [7, 6], [5.4, 4], [3.6, 3]];
+  let y = 0;
+  for (const [w, h] of sections) {
+    solid.push(box(w, h, w, stone, 0, y));
+    for (let a = 0; a < 4; a++) for (let f = 0.6; f < h - 0.3; f += 1.1) for (let x = -w / 2 + 0.7; x < w / 2 - 0.4; x += 1.1)
+      if (Math.sin(x * 12.9 + f * 78.2 + y * 3.1 + a) > -0.2) lights.push(quad(0.45, 0.6, glow(PALETTE.window, 2.2), x, y + f, w / 2 + 0.02).rotateY((a * Math.PI) / 2));
+    y += h;
+  }
+  lights.push(prism(1.5, 3, 8, 0.6, glow(0xb38cff, 2.4), 0, y), prism(0.9, 2, 8, 0.5, glow(0xff8ad8, 2.4), 0, y + 3));
+  solid.push(prism(0.15, 7, 6, 0.3, 0xdedede, 0, y + 5));
+  lights.push(box(0.35, 0.35, 0.35, glow(PALETTE.red, 5), 0, y + 12));
+  return { solid, glow: lights, r: 7 };
+}
+
+export const LANDMARKS = { eiffel, bigben, colosseum, basil, empire };

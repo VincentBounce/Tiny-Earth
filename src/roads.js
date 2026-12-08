@@ -1,86 +1,93 @@
 // The highways: each city joined to its nearest neighbours along the great circle between them, when that way is mostly
-// over land (over the sea, a bridge); each a ribbon on the ground, a dashed line down its middle, stopping at a city's
-// piece (its streets then the car's way).
+// over land (over the sea, a bridge on pillars); each a ribbon on the ground, its edge lines and dashed middle, a lamp on
+// alternate sides every so far. Each stops at the cities' squares, into their streets.
 import * as THREE from 'three';
-import { CITIES } from './cities.js';
-import { fromLonLat } from './earth.js';
+import { PALETTE, GLOW, glow, box, prism, paint, moved, mesh } from './style.js';
+import { R } from './world.js';
 
-const WIDTH = 2.4;          // in the world's units
-const STEP = 0.6;           // its points' spacing, in the world's units
+const WIDTH = 5;            // in the world's units: two lanes
+const STEP = 1;             // its points' spacing
 const NEAREST = 2;          // each city's highways to its nearest neighbours
 const FAR = 30;             // and none longer, in degrees
 const SEA = 0.35;           // nor over more sea than this share of its way
 const LIFT = 0.12;          // over the ground
-const DECK = 0.35;          // a bridge's least height over the sea
+const DECK = 1.2;           // a bridge's least height over the sea
+const LAMPS = 26;           // between two lamps
 
-// pieces: the cities' pieces (pieces.js)
-export function buildRoads(earth, R, pieces) {
-  const names = Object.keys(CITIES), at = Object.fromEntries(names.map((n) => [n, fromLonLat(...CITIES[n][0])]));
-  // a way's points on the unit sphere, from a to b along their great circle
+// cities: makeCity's. Returns { group, ways(city), under(p) }: the angles (from east) its highways leave a city by; the
+// highway's height under a point (unit sphere), or null off them
+export function buildRoads(earth, cities) {
   const way = (a, b) => {
     const n = Math.max(2, Math.ceil((a.angleTo(b) * R) / STEP));
     return Array.from({ length: n + 1 }, (_, i) => a.clone().lerp(b, i / n).normalize());
   };
-  const pairs = new Set();
-  for (const a of names) {
-    const others = names.filter((b) => b !== a && at[a].angleTo(at[b]) < (FAR * Math.PI) / 180).sort((b, c) => at[a].angleTo(at[b]) - at[a].angleTo(at[c]));
+  const pairs = [];
+  for (const a of cities) {
+    const others = cities.filter((b) => b !== a && a.up.angleTo(b.up) < (FAR * Math.PI) / 180).sort((b, c) => a.up.angleTo(b.up) - a.up.angleTo(c.up));
     for (const b of others.slice(0, NEAREST)) {
-      const pts = way(at[a], at[b]);
-      if (pts.filter((p) => !earth.land(p)).length <= pts.length * SEA) pairs.add([a, b].sort().join('|'));
+      const pts = way(a.up, b.up);
+      if (pts.filter((p) => !earth.land(p)).length <= pts.length * SEA && !pairs.some(([x, y]) => x === b && y === a)) pairs.push([a, b]);
     }
   }
-  // every point of every highway, with its height: the car's ground
-  const points = [], heights = [], asphalt = [], lines = [];
-  for (const pair of pairs) {
-    const [a, b] = pair.split('|'), all = way(at[a], at[b]);
-    // (its run between the pieces it leaves and reaches)
-    const out = all.map((p) => !pieces.some((c) => c.inside(p))), pts = all.slice(out.indexOf(true), out.lastIndexOf(true) + 1);
-    const hs = pts.map((p) => Math.max(earth.height(p), DECK) + LIFT);
-    // (smoothed: a road takes the ground's bumps gently)
-    const smooth = hs.map((_, i) => { const s = hs.slice(Math.max(0, i - 4), i + 5); return s.reduce((x, y) => x + y) / s.length; });
+  const points = [], heights = [], ground = [], solid = [], lights = [];
+  for (const [a, b] of pairs) {
+    // (its run between the two cities' squares, one point into each)
+    const all = way(a.up, b.up), out = all.map((p) => !cities.some((c) => c.inside(p)));
+    const pts = all.slice(Math.max(0, out.indexOf(true) - 1), out.lastIndexOf(true) + 2);
+    const hs = pts.map((p) => { const h = earth.height(p); return (h > 0.3 ? h : DECK) + LIFT; });
+    // (smoothed: a road takes the ground's bumps gently; flat at its ends, the streets' height)
+    const smooth = hs.map((_, i) => { const s = hs.slice(Math.max(0, i - 10), i + 11); return s.reduce((x, y) => x + y) / s.length; });
     pts.forEach((p, i) => { points.push(p); heights.push(smooth[i]); });
-    ribbon(asphalt, pts, smooth, WIDTH, R, false);
-    ribbon(lines, pts, smooth.map((h) => h + 0.02), WIDTH * 0.06, R, true);
+    ribbon(ground, pts, smooth, 0, WIDTH, PALETTE.asphalt, 1);
+    for (const e of [-1, 1]) ribbon(ground, pts, smooth.map((h) => h + 0.015), e * (WIDTH / 2 - 0.35), 0.18, PALETTE.line, 1);
+    ribbon(ground, pts, smooth.map((h) => h + 0.015), 0, 0.18, PALETTE.line, 2);
+    // (lamps on alternate sides; pillars under the bridges)
+    for (let i = LAMPS / 2; i < pts.length - LAMPS / 2; i += LAMPS) {
+      const side = (i / LAMPS) % 2 < 1 ? 1 : -1, m = frame(pts, i, smooth[i]);
+      solid.push(...moved([prism(0.1, 4, 5, 0.7, PALETTE.lamp, side * (WIDTH / 2 + 0.6), 0, 0), box(1.4, 0.14, 0.14, PALETTE.lamp, side * (WIDTH / 2 - 0.05), 4, 0)], m));
+      lights.push(...moved([box(0.6, 0.22, 0.5, glow(0xffd9a0, 3.5), side * (WIDTH / 2 - 0.6), 3.85, 0)], m));
+    }
+    for (let i = 8; i < pts.length - 8; i += 16) {
+      const floor = earth.height(pts[i]);
+      if (floor < 0) solid.push(...moved([box(1.6, smooth[i] - floor, 1.6, 0xb7a9c9, 0, floor - smooth[i] - 0.1, 0)], frame(pts, i, smooth[i])));
+    }
   }
-  const mesh = (pos, color) => {
-    const g = new THREE.BufferGeometry();
-    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-    g.computeVertexNormals();
-    const m = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ color, roughness: 0.85, side: THREE.DoubleSide }));
-    m.receiveShadow = true;
-    return m;
-  };
-  const group = new THREE.Group().add(mesh(asphalt, 0x3b3e46), mesh(lines, 0xf1ead2));
+  const g = mesh(ground);
+  g.castShadow = false;
+  const group = new THREE.Group().add(g, mesh(solid), mesh(lights, GLOW));
   return {
     group,
-    // the highways' ways out of a city: their angles from east
-    ways(name) {
-      const up = at[name], east = new THREE.Vector3(0, 1, 0).cross(up).normalize(), north = up.clone().cross(east);
-      return [...pairs].filter((p) => p.split('|').includes(name)).map((p) => {
-        const other = at[p.split('|').find((n) => n !== name)], d = other.clone().sub(up);
-        return Math.atan2(d.dot(north), d.dot(east));
+    ways(city) {
+      return pairs.filter(([a, b]) => a === city || b === city).map(([a, b]) => {
+        const d = (a === city ? b : a).up.clone().sub(city.up);
+        return Math.atan2(-d.dot(city.frame.south), d.dot(city.frame.east));
       });
     },
-    // the highway's height under a point (on the unit sphere), or null off them
     under(p) {
       let best = -1, k = -1;
       for (let i = 0; i < points.length; i++) { const d = points[i].dot(p); if (d > best) { best = d; k = i; } }
-      return k >= 0 && Math.acos(Math.min(1, best)) * R < WIDTH / 2 ? heights[k] : null;
+      return k >= 0 && Math.acos(Math.min(1, best)) * R < WIDTH / 2 + 0.3 ? heights[k] : null;
     },
-    start: (name) => at[name],
   };
 }
 
-// a ribbon of a width along points on the unit sphere, each at its height over R; dashes: every other piece only
-function ribbon(out, pts, hs, width, R, dashes) {
-  const last = pts.length - 1;
-  for (let i = 0; i < last; i++) {
-    if (dashes && i % 2) continue;
+// the frame of a way's point i: its x across the way, its y up, its z along; at a height over R
+function frame(pts, i, h) {
+  const p = pts[i], t = pts[Math.min(i + 1, pts.length - 1)].clone().sub(pts[Math.max(i - 1, 0)]).normalize(), x = t.clone().cross(p).normalize();
+  return new THREE.Matrix4().makeBasis(x, p, x.clone().cross(p)).setPosition(p.clone().multiplyScalar(R + h));
+}
+// a strip along points on the unit sphere, off their middle by `off`, of a width, at heights over R; every `every`-th piece
+function ribbon(out, pts, hs, off, width, color, every) {
+  const pos = [], last = pts.length - 1;
+  for (let i = 0; i < last; i += every) {
     const [[a, b], [c, d]] = [i, i + 1].map((n) => {
       const p = pts[n], t = pts[Math.min(n + 1, last)].clone().sub(pts[Math.max(n - 1, 0)]);
-      const s = p.clone().cross(t).normalize().multiplyScalar(width / 2 / R), r = R + hs[n];
-      return [p.clone().add(s).normalize().multiplyScalar(r), p.clone().sub(s).normalize().multiplyScalar(r)];
+      const s = p.clone().cross(t).normalize().multiplyScalar(1 / R), r = R + hs[n];
+      return [p.clone().addScaledVector(s, off + width / 2).normalize().multiplyScalar(r), p.clone().addScaledVector(s, off - width / 2).normalize().multiplyScalar(r)];
     });
-    for (const v of [a, b, c, c, b, d]) out.push(v.x, v.y, v.z);
+    for (const v of [a, b, c, b, d, c]) pos.push(v.x, v.y, v.z);
   }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  out.push(paint(g, color));
 }

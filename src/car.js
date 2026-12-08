@@ -1,47 +1,58 @@
-// The car: a model (model.js) driving on the globe: fast on a highway, slow off it, never into the sea (but on a bridge);
-// in a city's piece on its streets, its walls in the way.
+// The car: low-poly, coral, its lights on; it drives on the globe along great circles: fast on a highway, gentler in a
+// city's streets and off the roads, never into the sea (but on a bridge), never through a wall.
 import * as THREE from 'three';
-import { PX, modelMesh, pose } from './model.js';
+import { PALETTE, GLOW, glow, box, paint, mesh } from './style.js';
+import { R } from './world.js';
 
-const SPEED = { road: 40, off: 12 };
-const ACCEL = 26, BRAKE = 45, DRAG = 0.6, TURN = 2.3;
-const CLIMB = 0.4;          // the most it goes up at a step: higher, a wall
+const SPEED = { road: 42, city: 18, off: 14 };
+const ACCEL = 24, BRAKE = 45, DRAG = 0.7, TURN = 2.2;
+const CLIMB = 0.4;           // the most it goes up at a step: higher, a wall
 
-// a soft shadow under a model of a size
-function shadow([X, Y]) {
-  const cv = document.createElement('canvas'); cv.width = cv.height = 64;
-  const g = cv.getContext('2d'), grad = g.createRadialGradient(32, 32, 4, 32, 32, 32);
-  grad.addColorStop(0, 'rgba(0,0,0,0.55)'); grad.addColorStop(1, 'rgba(0,0,0,0)');
-  g.fillStyle = grad; g.fillRect(0, 0, 64, 64);
-  const m = new THREE.Mesh(new THREE.PlaneGeometry(X * PX * 1.25, Y * PX * 1.5).rotateX(-Math.PI / 2).translate(0, 0.03, 0),
-    new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(cv), transparent: true, depthWrite: false }));
-  m.matrixAutoUpdate = false;
-  return m;
+// its shape: a side's outline drawn along (z forward, y up), pulled across its width; its glass, its wheels, its lights
+function body() {
+  const W = 1.15, side = (pts, w, color) => {
+    const g = new THREE.ExtrudeGeometry(new THREE.Shape(pts.map(([z, y]) => new THREE.Vector2(z, y))), { depth: w, bevelEnabled: false });
+    return paint(g.rotateY(-Math.PI / 2).translate(w / 2, 0, 0), color);
+  };
+  const solid = [
+    side([[-1.2, 0.2], [1.2, 0.2], [1.22, 0.5], [1.05, 0.63], [0.45, 0.69], [0.15, 1.02], [-0.62, 1.02], [-0.98, 0.7], [-1.22, 0.62]], W, 0xff5d62),
+    side([[0.42, 0.71], [0.14, 0.98], [-0.6, 0.98], [-0.93, 0.72]], W + 0.03, 0x2b2f4c),
+    box(W + 0.04, 0.12, 0.25, 0xe9e4f2, 0, 0.18, 1.18), box(W + 0.04, 0.12, 0.25, 0xe9e4f2, 0, 0.18, -1.18),
+  ];
+  for (const [x, z] of [[1, 1], [-1, 1], [1, -1], [-1, -1]]) solid.push(paint(new THREE.CylinderGeometry(0.29, 0.29, 0.26, 10).rotateZ(Math.PI / 2).translate(x * 0.5, 0.29, z * 0.74), 0x1f1d2b));
+  const lights = [box(0.3, 0.13, 0.06, glow(0xfff4cc, 5), 0.38, 0.44, 1.21), box(0.3, 0.13, 0.06, glow(0xfff4cc, 5), -0.38, 0.44, 1.21),
+    box(0.3, 0.12, 0.06, glow(PALETTE.red, 4), 0.38, 0.5, -1.22), box(0.3, 0.12, 0.06, glow(PALETTE.red, 4), -0.38, 0.5, -1.22)];
+  const group = new THREE.Group().add(mesh(solid), mesh(lights, GLOW));
+  // (its headlights lighting the road ahead)
+  const beam = new THREE.SpotLight(0xffe6b0, 40, 40, 0.55, 0.7, 1.4);
+  beam.position.set(0, 0.6, 1.3); beam.target.position.set(0, -0.6, 12);
+  group.add(beam, beam.target);
+  return group;
 }
 
-// model: the car's model
-// pieces: the cities' pieces (pieces.js)
-export function makeCar(earth, roads, pieces, R, model) {
-  const mesh = Object.assign(modelMesh(model), { castShadow: true }), under = shadow(model.size), group = new THREE.Group().add(under, mesh);
+// cities: makeCity's; roads: buildRoads'
+export function makeCar(earth, roads, cities) {
+  const model = body(), group = new THREE.Group().add(model);
+  group.matrixAutoUpdate = false;
   // its place: p on the unit sphere, its heading h (a tangent there), its speed v, its height over R
   const p = new THREE.Vector3(0, 0, 1), h = new THREE.Vector3(1, 0, 0), axis = new THREE.Vector3();
   let v = 0, lift = 0;
-  // the ground at a point: on a highway (its height), in a piece (its streets'), on land (the ground's), or none (the sea)
+  // the ground at a point: a highway's, a city's street (or a wall), the land's, or none (the sea)
   const groundOf = (q) => {
     const r = roads.under(q);
-    if (r !== null) return { road: true, h: r };
-    const h = pieces.find((c) => c.inside(q))?.ground(q);
-    if (h != null) return { road: false, h };
-    return earth.land(q) ? { road: false, h: Math.max(earth.height(q), 0) } : null;
+    if (r !== null) return { kind: 'road', h: r };
+    const city = cities.find((c) => c.inside(q));
+    if (city) return city.blocked(q) ? { kind: 'wall', h: Infinity } : { kind: 'city', h: city.ground(q) };
+    return earth.land(q) ? { kind: 'off', h: earth.height(q) } : null;
   };
   function place() {
-    const ground = p.clone().multiplyScalar(R + lift);
-    under.matrix.makeBasis(h.clone().cross(p), p, h.clone().negate()).setPosition(ground);
-    under.matrixWorldNeedsUpdate = true;
-    pose(mesh, ground, h, p);
+    const right = p.clone().cross(h);
+    group.matrix.makeBasis(right, p, h).setPosition(p.clone().multiplyScalar(R + lift));
+    group.matrixWorldNeedsUpdate = true;
   }
   return {
     group, p, h,
+    speed: () => v,
     // set at a point (on the unit sphere), facing a way (a vector, made a tangent there)
     put(at, way) {
       p.copy(at); v = 0;
@@ -51,7 +62,7 @@ export function makeCar(earth, roads, pieces, R, model) {
     },
     // keys: { up, down, left, right }; dt in seconds
     update(dt, keys) {
-      const ground = groundOf(p), top = ground?.road ? SPEED.road : SPEED.off;
+      const top = SPEED[groundOf(p)?.kind] ?? SPEED.off;
       if (keys.up) v += ACCEL * dt;
       if (keys.down) v -= (v > 0 ? BRAKE : ACCEL * 0.6) * dt;
       if (!keys.up && !keys.down) v -= v * DRAG * dt;
@@ -60,10 +71,14 @@ export function makeCar(earth, roads, pieces, R, model) {
       // the wheels turn the car more as it gets going
       const steer = (keys.left ? 1 : 0) - (keys.right ? 1 : 0);
       if (steer) h.applyAxisAngle(p, steer * TURN * dt * Math.min(1, Math.abs(v) / 6) * Math.sign(v));
-      // forward along the great circle of its heading; the sea stops it
+      // forward along the great circle of its heading; the sea and the walls stop it
       axis.copy(p).cross(h).normalize();
-      const q = p.clone().applyAxisAngle(axis, (v * dt) / R), next = groundOf(q);
-      if (next && next.h - lift < CLIMB) { p.copy(q); h.applyAxisAngle(axis, (v * dt) / R); lift = THREE.MathUtils.lerp(lift, next.h, 0.3); } else v = -v * 0.3;
+      const step = (v * dt) / R, q = p.clone().applyAxisAngle(axis, step), ahead = p.clone().applyAxisAngle(axis, step + (Math.sign(v) * 1.2) / R);
+      const next = groundOf(q), front = groundOf(ahead);
+      if (next && front && front.h - lift < CLIMB && next.h - lift < CLIMB) {
+        p.copy(q); h.applyAxisAngle(axis, step);
+        lift = THREE.MathUtils.lerp(lift, next.h, 0.35);
+      } else v = -v * 0.25;
       h.addScaledVector(p, -h.dot(p)).normalize();
       place();
     },
