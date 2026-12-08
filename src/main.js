@@ -186,7 +186,7 @@ if (asked) drive(asked); else { toGlobe(); camera.position.copy(cities[0].up).ap
 const clock = new THREE.Clock();
 renderer.setAnimationLoop(() => {
   const dt = Math.min(clock.getDelta(), 0.05);
-  if (mode === 'drive' && touring) tour(asked, clock.elapsedTime);
+  if (mode === 'drive' && touring) { tour(asked, clock.elapsedTime); guide(); }
   else if (mode === 'drive') { car.update(dt, held); chase(1 - Math.exp(-dt * 5)); guide(); }
   else { controls.update(); placeLabels(); }
   traffic.update(dt);
