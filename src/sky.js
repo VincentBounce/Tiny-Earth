@@ -7,7 +7,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
 const DOME = 2500;            // the dome's radius round the camera, in Drive
 
-// returns { dome, stars, space, update(camera, up, sun) }: up the car's up, sun the sun's direction (unit vectors)
+// returns { dome, stars, space, moon, update(camera, up, sun) }: up the car's up, sun the sun's direction (unit vectors)
 export function makeSky() {
   const uniforms = {
     up: { value: new THREE.Vector3(0, 1, 0) }, sun: { value: new THREE.Vector3(1, 0, 0) },
@@ -47,10 +47,13 @@ export function makeSky() {
     fragmentShader: 'varying vec3 c; varying float a; void main() { gl_FragColor = vec4(c, a); }',
   }));
   const space = new THREE.Points(starsOn(R * 12, 6000), new THREE.PointsMaterial({ size: 1.5, sizeAttenuation: false, vertexColors: true, fog: false }));
+  // (the moon: high up, across the sky from the sun)
+  const moon = new THREE.Mesh(new THREE.IcosahedronGeometry(45, 1), new THREE.MeshBasicMaterial({ color: new THREE.Color(0xf4eeff).multiplyScalar(1.6), fog: false }));
   return {
-    dome, stars, space,
+    dome, stars, space, moon,
     update(camera, up, sun) {
       dome.position.copy(camera.position); stars.position.copy(camera.position);
+      moon.position.copy(camera.position).addScaledVector(up.clone().multiplyScalar(0.75).addScaledVector(sun, -0.6).normalize(), DOME * 0.9);
       uniforms.up.value.copy(up); uniforms.sun.value.copy(sun);
     },
   };

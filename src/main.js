@@ -47,7 +47,7 @@ for (const c of cities) scene.add(c.group);
 const roads = buildRoads(earth, cities);
 scene.add(roads.group);
 const sky = makeSky();
-scene.add(sky.dome, sky.stars, sky.space);
+scene.add(sky.dome, sky.stars, sky.space, sky.moon);
 scene.add(makeClouds(cities.map((c) => c.up), earth), makeTrees(earth, roads, cities));
 const car = makeCar(earth, roads, cities), traffic = makeTraffic(roads);
 scene.add(car.group, traffic.group);
@@ -78,7 +78,7 @@ function setMode(m) {
   camera.near = m === 'earth' ? 10 : 0.2; camera.updateProjectionMatrix();
   scene.background = new THREE.Color(PALETTE.space);
   scene.fog = m === 'earth' ? null : haze;
-  sky.dome.visible = sky.stars.visible = m === 'drive';
+  sky.dome.visible = sky.stars.visible = sky.moon.visible = m === 'drive';
   sky.space.visible = air.visible = m === 'earth';
   sun.castShadow = m === 'drive';
   // (over the Earth, its night side dark but for the cities' lights)

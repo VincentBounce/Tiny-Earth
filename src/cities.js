@@ -37,14 +37,19 @@ export const half = (n) => (n * BLOCK + (n + 1) * STREET) / 2;
 export const street = (n, k) => -half(n) + STREET / 2 + k * CELL;
 
 // ── the buildings ─────────────────────────────────────────────
+const SHOPS = [0xffd28a, 0xffb0c8, 0xa8e8ff, 0xfff0c0], AWNINGS = [0xd9473c, 0x2f7fc8, 0x3fa35a, 0xe8b84a, 0x7a4fb0];
 // a building w wide (x), d deep (z), of floors, standing at the origin: its walls, its windows (lit ones glowing, the
 // others dark), its roof (mansard, gable, hip, flat)
 function building(r, w, d, floors, wall, roof, roofColor, lit = 0.4) {
+  const pick = (a) => a[Math.floor(r() * a.length)];
   const solid = [box(w, floors * FLOOR, d, wall)], lights = [], H = floors * FLOOR;
   const warm = [glow(PALETTE.window, 1.6), glow(0xffe0a8, 1.7), glow(PALETTE.cool, 1.4)];
   for (const [len, depth, turn] of [[w, d, 0], [d, w, Math.PI / 2], [w, d, Math.PI], [d, w, -Math.PI / 2]]) {
     const cols = Math.max(1, Math.floor(len / 1.3));
-    for (let f = 0; f < floors; f++) for (let c = 0; c < cols; c++) {
+    // (some fronts a shop on the ground floor: a lit window along it under an awning)
+    const shop = r() < 0.5;
+    if (shop) lights.push(quad(len * 0.8, 0.7, glow(pick(SHOPS), 1.7), 0, 0.5, depth / 2 + 0.02).rotateY(turn)), solid.push(box(len * 0.86, 0.08, 0.55, pick(AWNINGS), 0, 0.95, depth / 2 + 0.27).rotateY(turn));
+    for (let f = shop ? 1 : 0; f < floors; f++) for (let c = 0; c < cols; c++) {
       const x = -len / 2 + (c + 0.5) * (len / cols), y = f * FLOOR + 0.6, q = r() < lit;
       (q ? lights : solid).push(quad(0.5, 0.62, q ? warm[Math.floor(r() * (r() < 0.8 ? 2 : 3))] : PALETTE.dark, x, y, depth / 2 + 0.02).rotateY(turn));
     }
