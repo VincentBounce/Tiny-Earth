@@ -148,7 +148,7 @@ function placeLabels() {
 // (?at=City: Drive there at once; &tour: round its monument)
 const query = new URLSearchParams(location.search), asked = cities.find((c) => c.name === query.get('at'));
 function tour(c, t) {
-  const a = t * 0.15, k = c.manner === 'newyork' ? 2.4 : 1, at = c.up.clone().multiplyScalar(R + 8 * k);
+  const a = t * 0.15, k = c.tall ? 2.4 : 1, at = c.up.clone().multiplyScalar(R + 8 * k);
   camera.position.copy(c.frame.dir(Math.cos(a) * 34 * k, Math.sin(a) * 34 * k)).multiplyScalar(R + 20 * k);
   camera.up.copy(c.up); camera.lookAt(at);
 }

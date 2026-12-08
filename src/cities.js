@@ -23,6 +23,13 @@ export const CITIES = {
   Rome: [[12.5, 41.9], 5, 'rome', 'colosseum'],
   Moscow: [[37.62, 55.75], 5, 'moscow', 'basil'],
   'New York': [[-74.0, 40.7], 6, 'newyork', 'empire'],
+  Berlin: [[13.4, 52.52], 5, 'berlin', 'brandenburg'],
+  Istanbul: [[28.97, 41.01], 5, 'istanbul', 'sophia'],
+  Cairo: [[31.24, 30.04], 5, 'cairo', 'pyramids'],
+  Dubai: [[55.27, 25.2], 5, 'dubai', 'burj'],
+  Tokyo: [[139.69, 35.69], 6, 'tokyo', 'tokyo'],
+  Sydney: [[151.2, -33.87], 5, 'sydney', 'opera'],
+  Rio: [[-43.2, -22.9], 5, 'rio', 'christ'],
 };
 // a city's half side, in world units
 export const half = (n) => (n * BLOCK + (n + 1) * STREET) / 2;
@@ -73,6 +80,13 @@ const MANNERS = {
   rome: { walls: [0xe2a95c, 0xd98a52, 0xefcf8f, 0xc96a44], roof: 0xc4623c, floors: [3, 6], kind: 'hip' },
   moscow: { walls: [0xf2d4c4, 0xcfe3d6, 0xf3e6b4, 0xd8d0ec], roof: 0x3f8a6a, floors: [4, 7], kind: 'hip' },
   newyork: { walls: [0xc8b9a2, 0x8e9fbe, 0xb07a62, 0x6e7c99, 0xd8d2c4], roof: 0x6b6f86, floors: [12, 46], kind: 'tower' },
+  berlin: { walls: [0xe4e0d6, 0xcfd3d8, 0xe8d8b8, 0xb9c2c9], roof: 0x5c5e6e, floors: [5, 7], kind: 'hip' },
+  istanbul: { walls: [0xf3e7d3, 0xe6b98f, 0xd9a3a0, 0xf0d8a8], roof: 0xb4553c, floors: [3, 5], kind: 'hip' },
+  cairo: { walls: [0xe3c99a, 0xd6b07a, 0xeedbb4, 0xc99a6a], roof: 0xcfb07c, floors: [3, 7], kind: 'flat' },
+  dubai: { walls: [0x9fb3cc, 0xc9d6e3, 0x7f93ad, 0xe6e2d6], roof: 0x6b6f86, floors: [14, 40], kind: 'tower' },
+  tokyo: { walls: [0xd9dce6, 0xa8b2c8, 0xe6d8cc, 0x8d97ad], roof: 0x5c5e6e, floors: [8, 30], kind: 'tower' },
+  sydney: { walls: [0xe8dcc8, 0xb9c8d6, 0xd6a888, 0x9fb0c4], roof: 0x6b6f86, floors: [10, 22], kind: 'tower' },
+  rio: { walls: [0xf2c94c, 0x6fcf97, 0xf28c8c, 0x56ccf2, 0xf2f2e8], roof: 0xd0643c, floors: [2, 5], kind: 'hip' },
 };
 // a block in a manner: its buildings round a courtyard (or towers, New York's)
 function block(r, manner, F) {
@@ -153,7 +167,7 @@ export function makeCity(name) {
     return a && b ? { i: a[0], j: b[0], x: a[1], z: b[1] } : { street: true };
   };
   return {
-    name, up, frame: s, half: h, n, group, manner,
+    name, up, frame: s, half: h, n, group, tall: MANNERS[manner].kind === 'tower',
     inside: (p) => place(p) !== null,
     ground: (p) => (place(p)?.street ? STREETS : STREETS + CURB),
     // a building's wall (or the monument) there
