@@ -48,7 +48,11 @@ export function buildRoads(earth, cities) {
   const points = [], heights = [], lanes = [], ground = [], solid = [], lights = [];
   // each run: straight out of a's street, a curve to b's, straight in; a city with none, a road in from its south
   const on = (c, e, d) => c.frame.dir(e.x + e.nx * d, e.z + e.nz * d).multiplyScalar(R);
-  const runs = pairs.map(([a, b]) => { const ea = end(a, b.up), eb = end(b, a.up); return [on(a, ea, 0), on(a, ea, OUT / 2), on(a, ea, OUT), on(b, eb, OUT), on(b, eb, OUT / 2), on(b, eb, 0)]; });
+  const runs = pairs.map(([a, b]) => {
+    // (straight out the shorter where the cities are near: its bends never tight)
+    const ea = end(a, b.up), eb = end(b, a.up), out = Math.min(OUT, on(a, ea, 0).distanceTo(on(b, eb, 0)) * 0.22);
+    return [on(a, ea, 0), on(a, ea, out / 2), on(a, ea, out), on(b, eb, out), on(b, eb, out / 2), on(b, eb, 0)];
+  });
   for (const c of cities) if (!exits.get(c).length) { const e = end(c, c.frame.dir(0, R)); runs.push([on(c, e, 0), on(c, e, ROAD / 2), on(c, e, ROAD)]); }
   for (const run of runs) {
     // (on the unit sphere, STEP apart)
