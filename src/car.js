@@ -1,9 +1,11 @@
-// The car: a model (model.js) driving on the globe: fast on a highway, slow off it, never into the sea (but on a bridge).
+// The car: a model (model.js) driving on the globe: fast on a highway, slow off it, never into the sea (but on a bridge);
+// in a city's piece on its streets, its walls in the way.
 import * as THREE from 'three';
 import { PX, modelMesh, pose } from './model.js';
 
 const SPEED = { road: 40, off: 12 };
 const ACCEL = 26, BRAKE = 45, DRAG = 0.6, TURN = 2.3;
+const CLIMB = 0.4;          // the most it goes up at a step: higher, a wall
 
 // a soft shadow under a model of a size
 function shadow([X, Y]) {
@@ -18,13 +20,20 @@ function shadow([X, Y]) {
 }
 
 // model: the car's model
-export function makeCar(earth, roads, R, model) {
+// pieces: the cities' pieces (pieces.js)
+export function makeCar(earth, roads, pieces, R, model) {
   const mesh = Object.assign(modelMesh(model), { castShadow: true }), under = shadow(model.size), group = new THREE.Group().add(under, mesh);
   // its place: p on the unit sphere, its heading h (a tangent there), its speed v, its height over R
   const p = new THREE.Vector3(0, 0, 1), h = new THREE.Vector3(1, 0, 0), axis = new THREE.Vector3();
   let v = 0, lift = 0;
-  // the ground at a point: on a highway (its height), on land (the ground's), or none (the sea)
-  const groundOf = (q) => { const r = roads.under(q); return r !== null ? { road: true, h: r } : earth.land(q) ? { road: false, h: Math.max(earth.height(q), 0) } : null; };
+  // the ground at a point: on a highway (its height), in a piece (its streets'), on land (the ground's), or none (the sea)
+  const groundOf = (q) => {
+    const r = roads.under(q);
+    if (r !== null) return { road: true, h: r };
+    const h = pieces.find((c) => c.inside(q))?.ground(q);
+    if (h != null) return { road: false, h };
+    return earth.land(q) ? { road: false, h: Math.max(earth.height(q), 0) } : null;
+  };
   function place() {
     const ground = p.clone().multiplyScalar(R + lift);
     under.matrix.makeBasis(h.clone().cross(p), p, h.clone().negate()).setPosition(ground);
@@ -54,7 +63,7 @@ export function makeCar(earth, roads, R, model) {
       // forward along the great circle of its heading; the sea stops it
       axis.copy(p).cross(h).normalize();
       const q = p.clone().applyAxisAngle(axis, (v * dt) / R), next = groundOf(q);
-      if (next) { p.copy(q); h.applyAxisAngle(axis, (v * dt) / R); lift = THREE.MathUtils.lerp(lift, next.h, 0.3); } else v = -v * 0.3;
+      if (next && next.h - lift < CLIMB) { p.copy(q); h.applyAxisAngle(axis, (v * dt) / R); lift = THREE.MathUtils.lerp(lift, next.h, 0.3); } else v = -v * 0.3;
       h.addScaledVector(p, -h.dot(p)).normalize();
       place();
     },

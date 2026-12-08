@@ -1,5 +1,6 @@
 // The highways: each city joined to its nearest neighbours along the great circle between them, when that way is mostly
-// over land (over the sea, a bridge); each a ribbon on the ground, a dashed line down its middle.
+// over land (over the sea, a bridge); each a ribbon on the ground, a dashed line down its middle, stopping at a city's
+// piece (its streets then the car's way).
 import * as THREE from 'three';
 import { CITIES } from './cities.js';
 import { fromLonLat } from './earth.js';
@@ -12,7 +13,8 @@ const SEA = 0.35;           // nor over more sea than this share of its way
 const LIFT = 0.12;          // over the ground
 const DECK = 0.35;          // a bridge's least height over the sea
 
-export function buildRoads(earth, R) {
+// pieces: the cities' pieces (pieces.js)
+export function buildRoads(earth, R, pieces) {
   const names = Object.keys(CITIES), at = Object.fromEntries(names.map((n) => [n, fromLonLat(...CITIES[n][0])]));
   // a way's points on the unit sphere, from a to b along their great circle
   const way = (a, b) => {
@@ -30,7 +32,9 @@ export function buildRoads(earth, R) {
   // every point of every highway, with its height: the car's ground
   const points = [], heights = [], asphalt = [], lines = [];
   for (const pair of pairs) {
-    const [a, b] = pair.split('|'), pts = way(at[a], at[b]);
+    const [a, b] = pair.split('|'), all = way(at[a], at[b]);
+    // (its run between the pieces it leaves and reaches)
+    const out = all.map((p) => !pieces.some((c) => c.inside(p))), pts = all.slice(out.indexOf(true), out.lastIndexOf(true) + 1);
     const hs = pts.map((p) => Math.max(earth.height(p), DECK) + LIFT);
     // (smoothed: a road takes the ground's bumps gently)
     const smooth = hs.map((_, i) => { const s = hs.slice(Math.max(0, i - 4), i + 5); return s.reduce((x, y) => x + y) / s.length; });

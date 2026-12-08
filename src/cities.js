@@ -4,7 +4,7 @@ import * as THREE from 'three';
 import { fromLonLat } from './earth.js';
 import { modelMesh, pose } from './model.js';
 
-export const SPAN = 1.4;    // a city's disc of land, its radius in degrees
+export const SPAN = 2.5;    // a city's disc of land, its radius in degrees
 const RING = 7;             // its blocks' distance from its middle, in the world's units
 const CLEAR = 0.5;          // the room left round a highway's way out, in radians
 

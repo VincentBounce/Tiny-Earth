@@ -16,6 +16,7 @@
   .city { position: absolute; left: 0; top: 0; pointer-events: auto; font: 600 12px/1 system-ui, sans-serif; color: #fff;
     background: rgba(20, 26, 44, 0.85); border: 1px solid #4a5370; border-radius: 10px; padding: 5px 9px; cursor: pointer; }
   .city:hover { background: #4b6fd6; }
+  #toGlobe { position: fixed; left: 12px; top: 12px; transform: none; }
 </style>
 <script type="importmap">
 { "imports": {
@@ -27,6 +28,7 @@
 <body>
 <div id="labels"></div>
 <div id="hint"></div>
+<button id="toGlobe" class="city" title="The whole globe (Escape)">Globe</button>
 <div id="credit">Land: <a href="https://www.naturalearthdata.com/" target="_blank">Natural Earth</a> · Car:
   <a href="https://github.com/mikelovesrobots/mmmm" target="_blank">Mini Mike's Metro Minis</a> by Mike Judge
   (<a href="https://creativecommons.org/licenses/by/4.0/" target="_blank">CC BY 4.0</a>) · Paris:

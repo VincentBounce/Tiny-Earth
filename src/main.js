@@ -10,7 +10,7 @@ import { loadModel } from './model.js';
 import { landmarks } from './landmarks.js';
 import { loadPiece } from './pieces.js';
 
-const R = 600;           // the globe's radius, in the world's units (a car 2.2 long)
+const R = 2400;          // the globe's radius, in the world's units (a car 2.2 long)
 
 // ── renderer, scene, camera, light ───────────────────────────
 const renderer = new THREE.WebGLRenderer({ antialias: true });
@@ -44,19 +44,22 @@ const fog = new THREE.Fog(HAZE, 90, 520);
 // ── the world ────────────────────────────────────────────────
 const earth = await loadEarth(Object.values(CITIES).map(([[lon, lat]]) => [lon, lat, SPAN]));
 scene.add(earth.mesh(R));
-const roads = buildRoads(earth, R);
+// the cities' ready-made pieces
+const pieces = new Map();
+for (const name of Object.keys(CITIES)) {
+  const piece = await loadPiece(name, CITIES[name][0], earth, R);
+  if (piece) { pieces.set(name, piece); scene.add(piece.group); }
+}
+const roads = buildRoads(earth, R, [...pieces.values()]);
 scene.add(roads.group);
 const models = new Map(landmarks().map((m) => [m.name, m]));
 models.set('veh_car1', await loadModel('veh_car1', 'assets/mmmm/veh_car1.vox'));
 const cities = buildCities(earth, models, R, roads.ways);
 scene.add(cities);
-const car = makeCar(earth, roads, R, models.get('veh_car1'));
+const car = makeCar(earth, roads, [...pieces.values()], R, models.get('veh_car1'));
 scene.add(car.group);
-// a city's ready-made piece, in the place of our blocks there
-for (const name of Object.keys(CITIES)) {
-  const piece = await loadPiece(name, CITIES[name][0], earth, R);
-  if (piece) { scene.add(piece); cities.getObjectByName(name).visible = false; }
-}
+// (our blocks not where a piece is)
+for (const name of pieces.keys()) cities.getObjectByName(name).visible = false;
 // ── the two views ────────────────────────────────────────────
 // the globe: turned with the mouse, each city's name on it; a click on one drives there. Drive: the car, a chase camera;
 // Escape or M back to the globe
@@ -75,6 +78,7 @@ function setView(v) {
   view = v;
   controls.enabled = v === 'globe';
   document.getElementById('labels').hidden = v !== 'globe';
+  document.getElementById('toGlobe').hidden = v === 'globe';
   hint.textContent = v === 'globe' ? 'Drag to turn the globe · wheel to zoom · click a city to drive there'
     : 'Arrows or WASD to drive · fast on the highways, slow off them · Escape for the globe';
   camera.near = v === 'globe' ? 5 : 0.3; camera.updateProjectionMatrix();
@@ -82,13 +86,17 @@ function setView(v) {
   scene.fog = v === 'globe' ? null : fog;
   sun.castShadow = v === 'drive';
 }
-// the car coming into a city by its first way in, facing its square
+// the car coming into a city by its first way in, facing its square, just off its piece
 function drive(name) {
-  const middle = roads.start(name), from = near(middle, entries(roads.ways, name)[0], 12, R);
+  const middle = roads.start(name), angle = entries(roads.ways, name)[0];
+  let d = 12;
+  while ([...pieces.values()].some((c) => c.inside(near(middle, angle, d, R)))) d += 1;
+  const from = near(middle, angle, d + 4, R);
   car.put(from, middle.clone().sub(from));
   setView('drive');
   chase(1);
 }
+document.getElementById('toGlobe').onclick = () => globe();
 function globe() {
   camera.up.set(0, 1, 0);
   camera.position.copy(car.p).multiplyScalar(R * 2.4);
@@ -144,4 +152,4 @@ renderer.setAnimationLoop(() => {
   light();
   renderer.render(scene, camera);
 });
-window.tinyEarth = { THREE, scene, camera, earth, roads, car, models, R, held, drive, globe };
+window.tinyEarth = { THREE, scene, camera, earth, roads, car, models, pieces, R, held, drive, globe };

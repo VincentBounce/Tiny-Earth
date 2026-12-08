@@ -74,7 +74,8 @@ export async function loadEarth(discs) {
       const land = new THREE.Mesh(ground, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95 }));
       land.receiveShadow = true;
       group.add(land);
-      group.add(new THREE.Mesh(new THREE.SphereGeometry(R, 128, 64), new THREE.MeshStandardMaterial({ color: 0x2f74b0, roughness: 0.45 })));
+      // (the sea on the ground's own grid: their facets alike, the coast where the ground's height crosses 0)
+      group.add(new THREE.Mesh(new THREE.IcosahedronGeometry(R, 150), new THREE.MeshStandardMaterial({ color: 0x2f74b0, roughness: 0.45 })));
       return group;
     },
   };
