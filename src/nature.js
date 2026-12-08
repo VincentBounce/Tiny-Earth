@@ -1,8 +1,10 @@
-// The woods: low-poly pines and round trees, many copies of two shapes, round the cities and along the highways (where
-// the car goes), in clumps, never on a road, a street, the sand or the rocks.
+// The country: woods of low-poly pines and round trees (many copies of two shapes) round the cities and along the
+// highways (where the car goes), in clumps, never on a road, a street, the sand or the rocks; and hamlets by the
+// highways, a few cottages with their windows lit.
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { PALETTE, SOLID, prism, paint } from './style.js';
+import { PALETTE, SOLID, GLOW, prism, paint, moved, mesh } from './style.js';
+import { building } from './cities.js';
 import { R, fbm, rand } from './world.js';
 
 // the two shapes: a pine of two tiers; a round tree
@@ -33,6 +35,7 @@ export function makeTrees(earth, roads, cities) {
     for (let j = 0; j < 2; j++) tryAt(p.clone().addScaledVector(side, ((r() < 0.5 ? -1 : 1) * (5 + r() * 110)) / R).normalize());
   }
   const group = new THREE.Group(), tint = new THREE.Color();
+  group.add(...hamlets(earth, roads, cities, r));
   for (const [shape, share] of [[PINE, 0.6], [ROUND, 0.4]]) {
     const mine = spots.filter(() => r() < share), m = new THREE.InstancedMesh(mergeGeometries(shape), SOLID, mine.length);
     m.geometry.computeVertexNormals();
@@ -41,4 +44,22 @@ export function makeTrees(earth, roads, cities) {
     group.add(m);
   }
   return group;
+}
+
+// hamlets: every so far along the highways, a few cottages off to one side, on the land
+const HAMLET = 160;          // between two hamlets, in road points
+function hamlets(earth, roads, cities, r) {
+  const solid = [], lights = [], walls = [0xf3ead6, 0xe8d2b0, 0xf0dcc8], roofs = [0xb4553c, 0x7a4a3a, 0x5d6b8a];
+  for (const { pts } of roads.lanes) for (let i = HAMLET / 2; i < pts.length - HAMLET / 2; i += HAMLET) {
+    const p = pts[i], t = pts[i + 1].clone().sub(p), side = p.clone().cross(t).normalize().multiplyScalar(r() < 0.5 ? 1 : -1);
+    const middle = p.clone().addScaledVector(side, (18 + r() * 10) / R).normalize();
+    for (let k = 0; k < 3 + Math.floor(r() * 4); k++) {
+      const q = middle.clone().addScaledVector(side, ((r() - 0.5) * 16) / R).addScaledVector(t.clone().normalize(), ((r() - 0.5) * 22) / R).normalize(), h = earth.height(q);
+      if (h < 0.6 || h > 7 || cities.some((c) => c.inside(q)) || roads.under(q, 4) !== null) continue;
+      const b = building(r, 3 + r() * 1.5, 2.8 + r() * 0.8, 1 + Math.floor(r() * 2), walls[Math.floor(r() * 3)], 'gable', roofs[Math.floor(r() * 3)], 0.6);
+      const m = at(q, h - 0.3, r() * 6, 1);
+      solid.push(...moved(b.solid, m)); lights.push(...moved(b.glow, m));
+    }
+  }
+  return [mesh(solid), mesh(lights, GLOW)].filter(Boolean);
 }

@@ -16,7 +16,7 @@ export function makeTraffic(roads) {
     group.add(m);
     cars.push({ m, lane, t: r() * (lane.pts.length - 1), dir: r() < 0.5 ? 1 : -1, speed: 22 + r() * 14 });
   }
-  const p = new THREE.Vector3(), f = new THREE.Vector3(), right = new THREE.Vector3();
+  const p = new THREE.Vector3(), f = new THREE.Vector3(), x = new THREE.Vector3();
   return {
     group,
     update(dt) {
@@ -27,9 +27,10 @@ export function makeTraffic(roads) {
         const i = Math.min(Math.floor(c.t), last - 1), u = c.t - i;
         p.copy(pts[i]).lerp(pts[i + 1], u).normalize();
         f.copy(pts[i + 1]).sub(pts[i]).multiplyScalar(c.dir).normalize();
-        right.copy(p).cross(f).normalize();
-        p.addScaledVector(right, LANE / R).normalize();
-        c.m.matrix.makeBasis(right, p, f).setPosition(p.clone().multiplyScalar(R + THREE.MathUtils.lerp(hs[i], hs[i + 1], u)));
+        // (the model's x is up × forward: its left, a car's front on its +z; the lane to its right)
+        x.copy(p).cross(f).normalize();
+        p.addScaledVector(x, -LANE / R).normalize();
+        c.m.matrix.makeBasis(x, p, f).setPosition(p.clone().multiplyScalar(R + THREE.MathUtils.lerp(hs[i], hs[i + 1], u)));
         c.m.matrixWorldNeedsUpdate = true;
       }
     },

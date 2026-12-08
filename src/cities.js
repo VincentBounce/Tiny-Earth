@@ -40,7 +40,7 @@ export const street = (n, k) => -half(n) + STREET / 2 + k * CELL;
 const SHOPS = [0xffd28a, 0xffb0c8, 0xa8e8ff, 0xfff0c0], AWNINGS = [0xd9473c, 0x2f7fc8, 0x3fa35a, 0xe8b84a, 0x7a4fb0];
 // a building w wide (x), d deep (z), of floors, standing at the origin: its walls, its windows (lit ones glowing, the
 // others dark), its roof (mansard, gable, hip, flat)
-function building(r, w, d, floors, wall, roof, roofColor, lit = 0.4) {
+export function building(r, w, d, floors, wall, roof, roofColor, lit = 0.4) {
   const pick = (a) => a[Math.floor(r() * a.length)];
   const solid = [box(w, floors * FLOOR, d, wall)], lights = [], H = floors * FLOOR;
   const warm = [glow(PALETTE.window, 1.6), glow(0xffe0a8, 1.7), glow(PALETTE.cool, 1.4)];

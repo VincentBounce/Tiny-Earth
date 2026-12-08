@@ -49,8 +49,8 @@ export function makeCar(earth, roads, cities) {
     return earth.land(q) ? { kind: 'off', h: earth.height(q) } : null;
   };
   function place() {
-    const right = p.clone().cross(h);
-    group.matrix.makeBasis(right, p, h).setPosition(p.clone().multiplyScalar(R + lift));
+    // (the model's x is up × forward, its left: its front on +z)
+    group.matrix.makeBasis(p.clone().cross(h), p, h).setPosition(p.clone().multiplyScalar(R + lift));
     group.matrixWorldNeedsUpdate = true;
   }
   return {
