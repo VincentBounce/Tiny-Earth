@@ -16,6 +16,7 @@ const DECK = 1.2;           // a bridge's least height over the sea
 const LAMPS = 26;           // between two lamps
 const GRID = 8;             // the cells the points are found by
 const OUT = 45;             // a highway leaves a city straight out of a street, so far, before it bends toward the other
+const ROAD = 90;            // a lone city's road in, its length
 
 // cities: makeCity's. Returns { group, ends(city), points, under(p, margin) }: where its highways leave a city (in its
 // frame: the street's end on its edge, the way out); their points (unit sphere); the highway's height under a point, or
@@ -45,10 +46,13 @@ export function buildRoads(earth, cities) {
     return e;
   };
   const points = [], heights = [], ground = [], solid = [], lights = [];
-  for (const [a, b] of pairs) {
-    // (its run: straight out of a's street, a curve to b's, straight in; on the unit sphere, STEP apart)
-    const ea = end(a, b.up), eb = end(b, a.up), on = (c, e, d) => c.frame.dir(e.x + e.nx * d, e.z + e.nz * d).multiplyScalar(R);
-    const curve = new THREE.CatmullRomCurve3([on(a, ea, 0), on(a, ea, OUT / 2), on(a, ea, OUT), on(b, eb, OUT), on(b, eb, OUT / 2), on(b, eb, 0)], false, 'centripetal');
+  // each run: straight out of a's street, a curve to b's, straight in; a city with none, a road in from its south
+  const on = (c, e, d) => c.frame.dir(e.x + e.nx * d, e.z + e.nz * d).multiplyScalar(R);
+  const runs = pairs.map(([a, b]) => { const ea = end(a, b.up), eb = end(b, a.up); return [on(a, ea, 0), on(a, ea, OUT / 2), on(a, ea, OUT), on(b, eb, OUT), on(b, eb, OUT / 2), on(b, eb, 0)]; });
+  for (const c of cities) if (!exits.get(c).length) { const e = end(c, c.frame.dir(0, R)); runs.push([on(c, e, 0), on(c, e, ROAD / 2), on(c, e, ROAD)]); }
+  for (const run of runs) {
+    // (on the unit sphere, STEP apart)
+    const curve = new THREE.CatmullRomCurve3(run, false, 'centripetal');
     const pts = curve.getSpacedPoints(Math.ceil(curve.getLength() / STEP)).map((p) => p.normalize());
     const hs = pts.map((p) => { const h = earth.height(p); return (h > 0.3 ? h : DECK) + LIFT; });
     // (smoothed: a road takes the ground's bumps gently; flat at its ends, the streets' height)
@@ -61,7 +65,7 @@ export function buildRoads(earth, cities) {
     for (let i = LAMPS / 2; i < pts.length - LAMPS / 2; i += LAMPS) {
       const side = (i / LAMPS) % 2 < 1 ? 1 : -1, m = frame(pts, i, smooth[i]);
       solid.push(...moved([prism(0.1, 4, 5, 0.7, PALETTE.lamp, side * (WIDTH / 2 + 0.6), 0, 0), box(1.4, 0.14, 0.14, PALETTE.lamp, side * (WIDTH / 2 - 0.05), 4, 0)], m));
-      lights.push(...moved([box(0.6, 0.22, 0.5, glow(0xffd9a0, 3.5), side * (WIDTH / 2 - 0.6), 3.85, 0)], m));
+      lights.push(...moved([box(0.6, 0.22, 0.5, glow(0xffd9a0, 2.4), side * (WIDTH / 2 - 0.6), 3.85, 0)], m));
     }
     for (let i = 8; i < pts.length - 8; i += 16) {
       const floor = earth.height(pts[i]);

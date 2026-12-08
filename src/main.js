@@ -10,7 +10,7 @@ import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { R, spot } from './world.js';
 import { PALETTE } from './style.js';
 import { loadEarth } from './earth.js';
-import { CITIES, makeCity, half, street } from './cities.js';
+import { CITIES, makeCity, half } from './cities.js';
 import { buildRoads } from './roads.js';
 import { makeCar } from './car.js';
 import { makeSky, makeClouds } from './sky.js';
@@ -80,12 +80,12 @@ function setMode(m) {
   sky.space.visible = air.visible = m === 'earth';
   sun.castShadow = m === 'drive';
   // (over the Earth, its night side dark but for the cities' lights)
-  sky0.intensity = m === 'earth' ? 0.3 : 1;
+  sky0.intensity = m === 'earth' ? 0.35 : 1;
+  sun.intensity = m === 'earth' ? 3 : 2.2;
 }
-// the car coming into a city on its first highway, just off its edge, facing into its street; with none, from the
-// south, on its middle street
+// the car coming into a city on its first road, just off its edge, facing into its street
 function drive(c) {
-  const e = roads.ends(c)[0] ?? { x: street(c.n, Math.floor(c.n / 2)), z: c.half, nx: 0, nz: 1 };
+  const e = roads.ends(c)[0];
   const at = c.frame.dir(e.x + e.nx * 10, e.z + e.nz * 10);
   car.put(at, c.frame.dir(e.x, e.z).sub(at));
   setMode('drive');
@@ -126,7 +126,7 @@ function chase(k) {
 const sunDir = new THREE.Vector3();
 function light() {
   if (mode === 'earth') {
-    sun.position.copy(camera.position).applyAxisAngle(camera.up, 1.5).multiplyScalar(1.2); sun.target.position.set(0, 0, 0);
+    sun.position.copy(camera.position).applyAxisAngle(camera.up, 1.05).multiplyScalar(1.2); sun.target.position.set(0, 0, 0);
     return;
   }
   const s = spot(car.p);
