@@ -11,10 +11,11 @@ const BLUR = 6;                // the coasts' slope, in the map's pixels
 const DETAIL = 128;            // the globes' faces: an icosahedron's, each cut so (a face about 36 units)
 export const PLAIN = 1;        // a city's plain, over the sea
 const MARGIN = 70;             // from a plain's edge to the hills, in world units
+const GRID = 60;               // the cells the ground's faces are found by, in world units
 const toMap = ([lon, lat]) => [((lon + 180) / 360) * W, ((90 - lat) / 180) * H];
 
-// plains: [{ at: [lon, lat], up (unit), r (its flat radius, world units) }], the cities'. Returns { height(v) over R,
-// land(v), meshes() }
+// plains: [{ at: [lon, lat], up (unit), r (its flat radius, world units) }], the cities'. Returns { height(v) over R (its
+// shape), surface(v) (the ground as drawn, its faces flat), land(v), meshes() }
 export async function loadEarth(plains) {
   const cv = document.createElement('canvas'); cv.width = W; cv.height = H;
   const g = cv.getContext('2d', { willReadFrequently: true });
@@ -50,15 +51,37 @@ export async function loadEarth(plains) {
     }
     return h;
   }
+  // the ground as drawn: its faces (flat), each vertex at its height; found by cells of the globe
+  const ground = new THREE.IcosahedronGeometry(1, DETAIL), pos = ground.attributes.position, n = pos.count, hs = new Float32Array(n);
+  const v = new THREE.Vector3(), w = new THREE.Vector3();
+  for (let i = 0; i < n; i++) { v.fromBufferAttribute(pos, i).normalize(); hs[i] = height(v); v.multiplyScalar(R + hs[i]); pos.setXYZ(i, v.x, v.y, v.z); }
+  const cells = new Map(), cellOf = (x, y, z) => `${Math.floor((x * R) / GRID)},${Math.floor((y * R) / GRID)},${Math.floor((z * R) / GRID)}`;
+  for (let i = 0; i < n; i += 3) {
+    v.fromBufferAttribute(pos, i).add(w.fromBufferAttribute(pos, i + 1)).add(w.fromBufferAttribute(pos, i + 2)).normalize();
+    const k = cellOf(v.x, v.y, v.z);
+    if (!cells.has(k)) cells.set(k, []);
+    cells.get(k).push(i);
+  }
+  const fa = new THREE.Vector3(), fb = new THREE.Vector3(), fc = new THREE.Vector3(), ray = new THREE.Ray();
+  // the drawn ground's height over R under a point (unit sphere): where the ray from the middle meets its face
+  function surface(p) {
+    ray.set(new THREE.Vector3(), p);
+    const [x, y, z] = [p.x, p.y, p.z].map((t) => Math.floor((t * R) / GRID));
+    for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) for (let k = -1; k <= 1; k++)
+      for (const f of cells.get(`${x + i},${y + j},${z + k}`) ?? []) {
+        fa.fromBufferAttribute(pos, f); fb.fromBufferAttribute(pos, f + 1); fc.fromBufferAttribute(pos, f + 2);
+        const hit = ray.intersectTriangle(fa, fb, fc, false, w);
+        if (hit) return hit.length() - R;
+      }
+    return height(p);
+  }
   return {
-    height,
-    land: (v) => height(v) > 0,
+    height, surface,
+    land: (p) => surface(p) > 0,
     // the ground's globe, the sea's, and the air's glow
     meshes() {
-      const ground = new THREE.IcosahedronGeometry(1, DETAIL), pos = ground.attributes.position, n = pos.count;
       const sea = new THREE.IcosahedronGeometry(R, DETAIL);
-      const col = new Float32Array(n * 3), seaCol = new Float32Array(n * 3), v = new THREE.Vector3(), w = new THREE.Vector3(), c = new THREE.Color(), hs = new Float32Array(n);
-      for (let i = 0; i < n; i++) { v.fromBufferAttribute(pos, i).normalize(); hs[i] = height(v); v.multiplyScalar(R + hs[i]); pos.setXYZ(i, v.x, v.y, v.z); }
+      const col = new Float32Array(n * 3), seaCol = new Float32Array(n * 3), c = new THREE.Color();
       const C = Object.fromEntries(Object.entries(PALETTE).map(([k, x]) => [k, new THREE.Color(x)]));
       for (let i = 0; i < n; i += 3) {
         v.fromBufferAttribute(pos, i).add(w.fromBufferAttribute(pos, i + 1)).add(w.fromBufferAttribute(pos, i + 2)).normalize();

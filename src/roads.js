@@ -54,9 +54,10 @@ export function buildRoads(earth, cities) {
     // (on the unit sphere, STEP apart)
     const curve = new THREE.CatmullRomCurve3(run, false, 'centripetal');
     const pts = curve.getSpacedPoints(Math.ceil(curve.getLength() / STEP)).map((p) => p.normalize());
-    const hs = pts.map((p) => { const h = earth.height(p); return (h > 0.3 ? h : DECK) + LIFT; });
+    const below = pts.map((p) => earth.surface(p)), hs = below.map((h) => (h > 0.3 ? h : DECK));
     // (smoothed: a road takes the ground's bumps gently; flat at its ends, the streets' height)
-    const smooth = hs.map((_, i) => { const s = hs.slice(Math.max(0, i - 10), i + 11); return s.reduce((x, y) => x + y) / s.length; });
+    // (never under the drawn ground: over its bumps, its own height)
+    const smooth = hs.map((_, i) => { const s = hs.slice(Math.max(0, i - 10), i + 11); return Math.max(s.reduce((x, y) => x + y) / s.length, below[i]) + LIFT; });
     pts.forEach((p, i) => { points.push(p); heights.push(smooth[i]); });
     lanes.push({ pts, hs: smooth });
     ribbon(ground, pts, smooth, 0, WIDTH, PALETTE.asphalt, 1);
@@ -69,7 +70,7 @@ export function buildRoads(earth, cities) {
       lights.push(...moved([box(0.6, 0.22, 0.5, glow(0xffd9a0, 2.4), side * (WIDTH / 2 - 0.6), 3.85, 0)], m));
     }
     for (let i = 8; i < pts.length - 8; i += 16) {
-      const floor = earth.height(pts[i]);
+      const floor = earth.surface(pts[i]);
       if (floor < 0) solid.push(...moved([box(1.6, smooth[i] - floor, 1.6, 0xb7a9c9, 0, floor - smooth[i] - 0.1, 0)], frame(pts, i, smooth[i])));
     }
   }

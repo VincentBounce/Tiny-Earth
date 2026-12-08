@@ -20,7 +20,7 @@ function at(p, h, turn, k) {
 export function makeTrees(earth, roads, cities) {
   const r = rand(5), spots = [];
   const tryAt = (p) => {
-    const h = earth.height(p);
+    const h = earth.surface(p);
     if (h < 0.7 || h > 7 || fbm(p, 90) < 0.56 - (r() < 0.06 ? 1 : 0) || cities.some((c) => c.inside(p)) || roads.under(p, 3) !== null) return;
     spots.push([p, h]);
   };
@@ -54,7 +54,7 @@ function hamlets(earth, roads, cities, r) {
     const p = pts[i], t = pts[i + 1].clone().sub(p), side = p.clone().cross(t).normalize().multiplyScalar(r() < 0.5 ? 1 : -1);
     const middle = p.clone().addScaledVector(side, (18 + r() * 10) / R).normalize();
     for (let k = 0; k < 3 + Math.floor(r() * 4); k++) {
-      const q = middle.clone().addScaledVector(side, ((r() - 0.5) * 16) / R).addScaledVector(t.clone().normalize(), ((r() - 0.5) * 22) / R).normalize(), h = earth.height(q);
+      const q = middle.clone().addScaledVector(side, ((r() - 0.5) * 16) / R).addScaledVector(t.clone().normalize(), ((r() - 0.5) * 22) / R).normalize(), h = earth.surface(q);
       if (h < 0.6 || h > 7 || cities.some((c) => c.inside(q)) || roads.under(q, 4) !== null) continue;
       const b = building(r, 3 + r() * 1.5, 2.8 + r() * 0.8, 1 + Math.floor(r() * 2), walls[Math.floor(r() * 3)], 'gable', roofs[Math.floor(r() * 3)], 0.6);
       const m = at(q, h - 0.3, r() * 6, 1);

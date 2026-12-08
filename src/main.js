@@ -65,14 +65,14 @@ const labels = cities.map((c) => {
   document.getElementById('labels').appendChild(b);
   return { b, c };
 });
-const hint = document.getElementById('hint'), toEarth = document.getElementById('toEarth');
+const hint = document.getElementById('hint'), toEarth = document.getElementById('toEarth'), toward = document.getElementById('toward');
 toEarth.onclick = () => toGlobe();
 let mode = 'earth';
 function setMode(m) {
   mode = m;
   controls.enabled = m === 'earth';
   document.getElementById('labels').hidden = m !== 'earth';
-  toEarth.hidden = m === 'earth';
+  toEarth.hidden = toward.hidden = m === 'earth';
   hint.textContent = m === 'earth' ? 'Drag to turn the Earth · wheel to zoom · click a city to drive there'
     : 'Arrows or WASD to drive · Escape for the Earth';
   camera.near = m === 'earth' ? 10 : 0.2; camera.updateProjectionMatrix();
@@ -138,6 +138,14 @@ function light() {
   sun.position.copy(sun.target.position).addScaledVector(sunDir, 300);
   sky.update(camera, car.p, sunDir);
 }
+// in Drive, the nearest city: its name, in it or how far (a car's length a few metres: about 2 km a unit), the way to it
+function guide() {
+  const c = cities.reduce((a, b) => (b.up.angleTo(car.p) < a.up.angleTo(car.p) ? b : a)), d = c.up.angleTo(car.p) * R;
+  document.getElementById('where').textContent = c.inside(car.p) ? c.name : `${c.name} · ${Math.max(1, Math.round((d - c.half) * 2))} km`;
+  const way = c.up.clone().addScaledVector(car.p, -c.up.dot(car.p)), a = Math.atan2(way.dot(car.p.clone().cross(car.h)), way.dot(car.h));
+  document.getElementById('arrow').style.transform = `rotate(${-a}rad)`;
+  document.getElementById('arrow').hidden = c.inside(car.p);
+}
 // each city's name where it is, on the Earth's side toward the camera
 const v = new THREE.Vector3();
 function placeLabels() {
@@ -162,7 +170,7 @@ const clock = new THREE.Clock();
 renderer.setAnimationLoop(() => {
   const dt = Math.min(clock.getDelta(), 0.05);
   if (mode === 'drive' && touring) tour(asked, clock.elapsedTime);
-  else if (mode === 'drive') { car.update(dt, held); chase(1 - Math.exp(-dt * 5)); }
+  else if (mode === 'drive') { car.update(dt, held); chase(1 - Math.exp(-dt * 5)); guide(); }
   else { controls.update(); placeLabels(); }
   traffic.update(dt);
   light();

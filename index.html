@@ -18,6 +18,9 @@
     box-shadow: 0 0 12px rgba(255, 150, 120, 0.35); backdrop-filter: blur(4px); }
   .chip:hover { background: rgba(255, 130, 110, 0.85); }
   #toEarth { position: fixed; left: 14px; top: 14px; transform: none; }
+  /* in Drive, the nearest city and the way to it */
+  #toward { position: fixed; left: 50%; top: 14px; transform: translateX(-50%); cursor: default; pointer-events: none; }
+  #arrow { display: inline-block; }
 </style>
 <script type="importmap">
 { "imports": {
@@ -29,6 +32,7 @@
 <body>
 <div id="labels"></div>
 <button id="toEarth" class="chip" title="The whole globe (Escape)" hidden>Earth</button>
+<div id="toward" class="chip" hidden><span id="arrow">↑</span> <span id="where"></span></div>
 <div id="hint"></div>
 <div id="credit">Land: <a href="https://www.naturalearthdata.com/" target="_blank">Natural Earth</a></div>
 <script type="module" src="src/main.js"></script>

@@ -46,7 +46,8 @@ export function makeCar(earth, roads, cities) {
     if (r !== null) return { kind: 'road', h: r };
     const city = cities.find((c) => c.inside(q));
     if (city) return city.blocked(q) ? { kind: 'wall', h: Infinity } : { kind: 'city', h: city.ground(q) };
-    return earth.land(q) ? { kind: 'off', h: earth.height(q) } : null;
+    const h = earth.surface(q);
+    return h > 0 ? { kind: 'off', h } : null;
   };
   function place() {
     // (the model's x is up × forward, its left: its front on +z)
