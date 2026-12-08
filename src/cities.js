@@ -27,10 +27,13 @@ export function near(up, angle, d, R) {
 }
 
 // the cities' buildings, on the ground (earth.height); ways(name): the angles (from east) of its highways' ways out
+// each city a group of its name
 export function buildCities(earth, models, R, ways) {
   const group = new THREE.Group();
   for (const [name, [at, monument, blocks, count]] of Object.entries(CITIES)) {
-    const up = fromLonLat(...at), out = entries(ways, name);
+    const up = fromLonLat(...at), out = entries(ways, name), city = new THREE.Group();
+    city.name = name;
+    group.add(city);
     // the free angles round the square: count + 1 of them, evenly, the farthest from the highways
     const free = [];
     for (let k = 0; k < 72 && free.length < count + 1; k++) {
@@ -43,7 +46,7 @@ export function buildCities(earth, models, R, ways) {
       const front = up.clone().sub(p).addScaledVector(p, -up.clone().sub(p).dot(p)).normalize();
       pose(mesh, p.clone().multiplyScalar(R + earth.height(p)), front, p);
       mesh.castShadow = mesh.receiveShadow = true;
-      group.add(mesh);
+      city.add(mesh);
     });
   }
   return group;
