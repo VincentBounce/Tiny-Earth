@@ -40,8 +40,11 @@ composer.addPass(new RenderPass(scene, camera)); composer.addPass(bloom); compos
 // ── the world ────────────────────────────────────────────────
 const plains = Object.entries(CITIES).map(([, [at, n]]) => ({ at, up: fromLonLat(...at), r: half(n) * Math.SQRT2 + 4 }));
 const earth = makeEarth(plains);
-const { land, water, air } = earth.meshes();
-scene.add(land, water, air);
+const { land, water, air, night } = earth.meshes();
+scene.add(land, water, air, night);
+// the sun, over the Earth: still in space, its day on the Americas, Europe at dusk, Asia at night
+const SUN = fromLonLat(-75, 8);
+night.material.uniforms.sun.value.copy(SUN);
 const cities = Object.keys(CITIES).map(makeCity);
 for (const c of cities) scene.add(c.group);
 const roads = buildRoads(earth, cities);
@@ -60,11 +63,11 @@ const glowMap = (() => {
   g.fillStyle = grad; g.fillRect(0, 0, 64, 64);
   return new THREE.CanvasTexture(cv);
 })();
-const fromSpace = new THREE.Group();
+const fromSpace = new THREE.Group(), glows = [];
 for (const c of cities) {
   const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowMap, color: new THREE.Color(1.6, 1.4, 1.2), blending: THREE.AdditiveBlending, depthWrite: false }));
   s.position.copy(c.up).multiplyScalar(R + 20); s.scale.setScalar(c.half * 7);
-  fromSpace.add(s);
+  fromSpace.add(s); glows.push(s);
 }
 for (const { pts, hs } of roads.lanes) fromSpace.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts.map((p, i) => p.clone().multiplyScalar(R + hs[i] + 2))),
   new THREE.LineBasicMaterial({ color: new THREE.Color(2.2, 1.5, 0.9) })));
@@ -96,10 +99,10 @@ function setMode(m) {
   scene.background = new THREE.Color(PALETTE.space);
   scene.fog = m === 'earth' ? null : haze;
   sky.dome.visible = sky.stars.visible = sky.moon.visible = m === 'drive';
-  sky.space.visible = air.visible = fromSpace.visible = m === 'earth';
+  sky.space.visible = air.visible = fromSpace.visible = night.visible = m === 'earth';
   sun.castShadow = m === 'drive';
-  // (over the Earth, its night side dark but for the cities' lights)
-  ambient.intensity = m === 'earth' ? 0.35 : 1;
+  // (over the Earth, its night side dark but for its lights)
+  ambient.intensity = m === 'earth' ? 0.06 : 1;
   sun.intensity = m === 'earth' ? 3 : 2.2;
 }
 // the car coming into a city on its first road, just off its edge, facing into its street
@@ -142,11 +145,12 @@ function chase(k) {
   camera.up.lerp(car.p, k).normalize();
   camera.lookAt(at.addScaledVector(car.h, 6));
 }
-// the sun: in Drive low in the car's west, its shadows round the car; over the Earth, from beside the camera
+// the sun: in Drive low in the car's west, its shadows round the car; over the Earth, still (SUN), a city's glow only by night
 const sunDir = new THREE.Vector3();
 function light() {
   if (mode === 'earth') {
-    sun.position.copy(camera.position).applyAxisAngle(camera.up, 1.05).multiplyScalar(1.2); sun.target.position.set(0, 0, 0);
+    sun.position.copy(SUN).multiplyScalar(R * 3); sun.target.position.set(0, 0, 0);
+    for (const s of glows) s.material.opacity = THREE.MathUtils.smoothstep(-s.position.clone().normalize().dot(SUN), -0.15, 0.2);
     return;
   }
   const s = spot(car.p);

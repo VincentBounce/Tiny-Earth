@@ -4,7 +4,7 @@
 // the sea turquoise in the shallows, deep blue far out), and a glow of air round it all.
 import * as THREE from 'three';
 import { PALETTE } from './style.js';
-import { R, lonLat, fbm } from './world.js';
+import { R, lonLat, fbm, rand } from './world.js';
 import LAND from '../assets/earth/ne_110m_land.json' with { type: 'json' };
 
 const W = 2048, H = 1024;      // the map, in pixels
@@ -79,7 +79,7 @@ export function makeEarth(plains) {
   return {
     height, surface,
     land: (p) => surface(p) > 0,
-    // the ground's globe, the sea's, and the air's glow
+    // the ground's globe, the sea's, the air's glow, the night's lights
     meshes() {
       const sea = new THREE.IcosahedronGeometry(R, DETAIL);
       const col = new Float32Array(n * 3), seaCol = new Float32Array(n * 3), c = new THREE.Color();
@@ -105,9 +105,36 @@ export function makeEarth(plains) {
       const land = new THREE.Mesh(ground, new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: true, roughness: 1 }));
       const water = new THREE.Mesh(sea, new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: true, roughness: 0.6, metalness: 0.05 }));
       land.receiveShadow = water.receiveShadow = true;
-      return { land, water, air: air() };
+      return { land, water, air: air(), night: night(height, coast, plains) };
     },
   };
+}
+
+// the night's lights: towns on the land, thicker by the coasts and round the cities, few in the deserts and the far north;
+// seen on the night side only (its uniform sun: the sun's direction, set by the caller), fading in at dusk
+const TOWNS = 30000;
+function night(height, coast, plains) {
+  const r = rand(9), pos = [], size = [], v = new THREE.Vector3(), S = THREE.MathUtils.smoothstep;
+  for (let i = 0; pos.length < TOWNS * 3 && i < 40 * TOWNS; i++) {
+    v.set(r() * 2 - 1, r() * 2 - 1, r() * 2 - 1);
+    if (v.lengthSq() > 1 || v.lengthSq() < 0.01) continue;
+    v.normalize();
+    const h = height(v);
+    if (h < 0.2) continue;
+    const lat = Math.abs(lonLat(v)[1]), near = Math.max(0, ...plains.map((p) => 1 - (v.angleTo(p.up) * R) / 350));
+    let k = (0.25 + 0.75 * (1 - S(coast(v), 0.6, 0.95))) * (fbm(v, 30) > 0.5 ? 0.8 : 0.2) + near * 0.8;
+    if (Math.abs(lat - 24) < 9 && fbm(v, 6) > 0.42) k *= 0.1;
+    if (lat > 62) k *= 0.15;
+    if (r() > k) continue;
+    v.multiplyScalar(R + h + 0.6); pos.push(v.x, v.y, v.z); size.push(1 + r() * r() * 2.5);
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('size', new THREE.Float32BufferAttribute(size, 1));
+  return new THREE.Points(g, new THREE.ShaderMaterial({
+    uniforms: { sun: { value: new THREE.Vector3(1, 0, 0) } }, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+    vertexShader: 'uniform vec3 sun; attribute float size; varying float a; void main() { a = smoothstep(0.05, -0.12, dot(normalize(position), sun)); gl_PointSize = size; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+    fragmentShader: 'varying float a; void main() { gl_FragColor = vec4(vec3(1.0, 0.78, 0.45) * 1.5 * a, a); }',
+  }));
 }
 
 // the air: a glow round the globe's rim, seen from space
