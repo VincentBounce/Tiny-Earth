@@ -24,8 +24,8 @@
 </style>
 <script type="importmap">
 { "imports": {
-  "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
-  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
+  "three": "./vendor/three/build/three.module.js",
+  "three/addons/": "./vendor/three/examples/jsm/"
 } }
 </script>
 </head>
@@ -34,7 +34,7 @@
 <button id="toEarth" class="chip" title="The whole globe (Escape)" hidden>Earth</button>
 <div id="toward" class="chip" hidden><span id="arrow">↑</span> <span id="where"></span></div>
 <div id="hint"></div>
-<div id="credit">Land: <a href="https://www.naturalearthdata.com/" target="_blank">Natural Earth</a></div>
+<div id="credit">Land: <a href="https://www.naturalearthdata.com/" target="_blank">Natural Earth</a> · 3D: <a href="https://threejs.org/" target="_blank">three.js</a> (MIT)</div>
 <script type="module" src="src/main.js"></script>
 </body>
 </html>

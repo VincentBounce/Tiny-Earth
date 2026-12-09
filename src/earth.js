@@ -5,6 +5,7 @@
 import * as THREE from 'three';
 import { PALETTE } from './style.js';
 import { R, lonLat, fbm } from './world.js';
+import LAND from '../assets/earth/ne_110m_land.json' with { type: 'json' };
 
 const W = 2048, H = 1024;      // the map, in pixels
 const BLUR = 6;                // the coasts' slope, in the map's pixels
@@ -16,11 +17,11 @@ const toMap = ([lon, lat]) => [((lon + 180) / 360) * W, ((90 - lat) / 180) * H];
 
 // plains: [{ at: [lon, lat], up (unit), r (its flat radius, world units) }], the cities'. Returns { height(v) over R (its
 // shape), surface(v) (the ground as drawn, its faces flat), land(v), meshes() }
-export async function loadEarth(plains) {
+export function makeEarth(plains) {
   const cv = document.createElement('canvas'); cv.width = W; cv.height = H;
   const g = cv.getContext('2d', { willReadFrequently: true });
   g.fillStyle = '#000'; g.fillRect(0, 0, W, H); g.fillStyle = '#fff';
-  for (const { geometry: { coordinates: rings } } of (await (await fetch('assets/earth/ne_110m_land.geojson')).json()).features) {
+  for (const { geometry: { coordinates: rings } } of LAND.features) {
     g.beginPath();
     for (const ring of rings) ring.forEach((p, i) => g[i ? 'lineTo' : 'moveTo'](...toMap(p)));
     g.fill('evenodd');

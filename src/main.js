@@ -9,7 +9,7 @@ import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js'
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { R, spot, fromLonLat } from './world.js';
 import { PALETTE } from './style.js';
-import { loadEarth } from './earth.js';
+import { makeEarth } from './earth.js';
 import { CITIES, makeCity, half } from './cities.js';
 import { buildRoads } from './roads.js';
 import { makeCar } from './car.js';
@@ -39,7 +39,7 @@ composer.addPass(new RenderPass(scene, camera)); composer.addPass(bloom); compos
 
 // ── the world ────────────────────────────────────────────────
 const plains = Object.entries(CITIES).map(([, [at, n]]) => ({ at, up: fromLonLat(...at), r: half(n) * Math.SQRT2 + 4 }));
-const earth = await loadEarth(plains);
+const earth = makeEarth(plains);
 const { land, water, air } = earth.meshes();
 scene.add(land, water, air);
 const cities = Object.keys(CITIES).map(makeCity);
