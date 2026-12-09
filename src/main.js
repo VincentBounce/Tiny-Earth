@@ -42,9 +42,9 @@ const plains = Object.entries(CITIES).map(([, [at, n]]) => ({ at, up: fromLonLat
 const earth = makeEarth(plains);
 const { land, water, air, night } = earth.meshes();
 scene.add(land, water, air, night);
-// the sun, over the Earth: still in space, its day on the Americas, Europe at dusk, Asia at night
-const SUN = fromLonLat(-75, 8);
-night.material.uniforms.sun.value.copy(SUN);
+// the sun over the Earth: still as the viewer sees it, from the left (the day on the screen's left, the night on its
+// right): turning the Earth brings its lands from the day into the night
+const SUN = new THREE.Vector3(-0.92, 0.25, 0.3).normalize(), sunDir = new THREE.Vector3();
 const cities = Object.keys(CITIES).map(makeCity);
 for (const c of cities) scene.add(c.group);
 const roads = buildRoads(earth, cities);
@@ -103,7 +103,7 @@ function setMode(m) {
   sun.castShadow = m === 'drive';
   // (over the Earth, its night side dark but for its lights)
   ambient.intensity = m === 'earth' ? 0.06 : 1;
-  sun.intensity = m === 'earth' ? 3 : 2.2;
+  sun.intensity = m === 'earth' ? 4.2 : 2.2;
 }
 // the car coming into a city on its first road, just off its edge, facing into its street
 function drive(c) {
@@ -145,12 +145,14 @@ function chase(k) {
   camera.up.lerp(car.p, k).normalize();
   camera.lookAt(at.addScaledVector(car.h, 6));
 }
-// the sun: in Drive low in the car's west, its shadows round the car; over the Earth, still (SUN), a city's glow only by night
-const sunDir = new THREE.Vector3();
+// the sun: in Drive low in the car's west, its shadows round the car; over the Earth, SUN in the camera's frame, a
+// city's glow and the towns' lights only by night
 function light() {
   if (mode === 'earth') {
-    sun.position.copy(SUN).multiplyScalar(R * 3); sun.target.position.set(0, 0, 0);
-    for (const s of glows) s.material.opacity = THREE.MathUtils.smoothstep(-s.position.clone().normalize().dot(SUN), -0.15, 0.2);
+    sunDir.copy(SUN).transformDirection(camera.matrixWorld);
+    sun.position.copy(sunDir).multiplyScalar(R * 3); sun.target.position.set(0, 0, 0);
+    night.material.uniforms.sun.value.copy(sunDir);
+    for (const s of glows) s.material.opacity = THREE.MathUtils.smoothstep(-s.position.clone().normalize().dot(sunDir), -0.15, 0.2);
     return;
   }
   const s = spot(car.p);
