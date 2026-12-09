@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Hex world</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #0b0e1a; overflow: hidden; font: 13px/1.3 system-ui, sans-serif; color: #e8ecf8; }
+  canvas { display: block; }
+  [hidden] { display: none !important; }
+  #bar { position: fixed; left: 12px; top: 12px; display: flex; gap: 8px; align-items: center; }
+  #hint { position: fixed; left: 0; right: 0; bottom: 12px; text-align: center; color: #aab3cf; pointer-events: none; }
+  #palette { position: fixed; left: 12px; top: 56px; display: flex; flex-direction: column; gap: 8px; align-items: flex-start; }
+  #credit { position: fixed; right: 12px; bottom: 12px; font-size: 11px; color: #7d86a3; }
+  #credit a { color: inherit; }
+  /* the components (src/ui.js) */
+  .tabs { display: flex; border: 1px solid #4a5370; border-radius: 7px; overflow: hidden; }
+  .tab, .btn { font: 600 13px/1 system-ui, sans-serif; color: #e8ecf8; background: #1c2236; border: 0; padding: 8px 14px; cursor: pointer; }
+  .tab + .tab { border-left: 1px solid #4a5370; }
+  .tab.on { background: #4b6fd6; }
+  .tab canvas { display: block; margin: -4px -8px; }
+  .btn { border: 1px solid #4a5370; border-radius: 7px; }
+  .tab:hover:not(.on), .btn:hover { background: #2a3250; }
+</style>
+<script type="importmap">
+{ "imports": {
+  "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
+} }
+</script>
+</head>
+<body>
+<div id="bar"></div>
+<div id="palette" hidden></div>
+<div id="hint"></div>
+<div id="credit">Objects: <a href="https://github.com/mikelovesrobots/mmmm" target="_blank">Mini Mike's Metro Minis</a> by Mike Judge
+  (<a href="https://creativecommons.org/licenses/by/4.0/" target="_blank">CC BY 4.0</a>), made meshes</div>
+<script type="module" src="src/main.js"></script>
+</body>
+</html>
