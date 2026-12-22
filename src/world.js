@@ -12,15 +12,15 @@ export function random(seed) {
   };
 }
 
-// terrain: its ground's height, its price (times a plain's), its colour. A cell is 0.6 wide, on every size of planet
+// terrain: its price (times a plain's), its colour. A cell is 0.6 wide, on every size of planet
 export const LAND = {
-  sea: { name: 'Sea', h: 0, cost: 4, color: 0x3f9fc4 },
-  sand: { name: 'Shore', h: 0.08, cost: 1, color: 0xecd9a0 },
-  plain: { name: 'Plain', h: 0.08, cost: 1, color: 0xa3c871 },
-  forest: { name: 'Forest', h: 0.08, cost: 1.3, color: 0x7fae5e },
-  hill: { name: 'Hills', h: 0.16, cost: 2, color: 0xb9b26b },
-  mountain: { name: 'Mountain', h: 0.3, cost: 6, color: 0x9a938c },
-  snow: { name: 'Snow', h: 0.08, cost: 1.2, color: 0xf3f6f8 },
+  sea: { name: 'Sea', cost: 4, color: 0x3f9fc4 },
+  sand: { name: 'Shore', cost: 1, color: 0xecd9a0 },
+  plain: { name: 'Plain', cost: 1, color: 0xa3c871 },
+  forest: { name: 'Forest', cost: 1.3, color: 0x7fae5e },
+  hill: { name: 'Hills', cost: 2, color: 0xb9b26b },
+  mountain: { name: 'Mountain', cost: 6, color: 0x9a938c },
+  snow: { name: 'Snow', cost: 1.2, color: 0xf3f6f8 },
 };
 
 export const CARGO = {
@@ -120,5 +120,31 @@ export function makeWorld(seed, size) {
       if (cell !== undefined) industries.push({ kind, cell, rate: Math.round(80 + rnd() * 60) });
     }
   }
-  return { cells, land, towns, industries };
+  return { cells, land, towns, industries, ...relief(cells, land, up, sorted, taken, noise(seed + 7)) };
+}
+
+// the relief: each cell a level, from its height's rank, a step from a cell to the next (two in the mountains). A corner's
+// height is the mean of the three cells it joins: the ground is one surface, its slopes known by construction. A town's or
+// an industry's first cell is flat (they stand 3 cells apart at least: never two at one corner)
+const COAST = 0.05, STEP = 0.16;
+function relief(cells, land, up, sorted, flat, rough) {
+  const n = cells.length, rank = new Map(sorted.map((h, i) => [h, (i / n - 0.5) * 2]));
+  const level = land.map((l, i) => {
+    if (l === 'sea' || l === 'sand') return 0;
+    const s = rank.get(up[i]);   // (0 at the sea, hills from 0.74, mountains from 0.9)
+    // (the high ground broken into peaks, passes and valleys)
+    const broken = s < 0.74 ? 0 : (rough(cells[i].center, cells.length ** 0.5 / 7) - 0.5) * (s < 0.9 ? 4 : 9);
+    return Math.max(1, Math.round((s < 0.74 ? s * 4 : s < 0.9 ? 3 + (s - 0.74) * 13 : 6 + (s - 0.9) * 45) + broken));
+  });
+  for (let moved = true; moved;) {
+    moved = false;
+    cells.forEach(({ nb }, i) => { for (const j of nb) { const top = level[j] + (land[j] === 'mountain' ? 2 : 1); if (level[i] > top) { level[i] = top; moved = true; } } });
+  }
+  const site = new Set(flat), height = (l) => COAST + l * STEP;
+  const tops = cells.map(({ nb }, i) => nb.map((b, k) => {
+    const three = [i, nb[(k + nb.length - 1) % nb.length], b], on = three.find((c) => site.has(c) && land[c] !== 'sea');
+    return height(on === undefined ? three.reduce((a, c) => a + level[c], 0) / 3 : level[on]);
+  }));
+  const ground = tops.map((t, i) => (land[i] === 'sea' ? 0 : t.reduce((a, h) => a + h, 0) / t.length));
+  return { tops, ground };
 }

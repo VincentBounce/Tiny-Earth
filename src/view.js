@@ -10,17 +10,28 @@ import { MODE, CAR } from './game.js';
 import { MODELS, LIGHTS, solid } from './models.js';
 
 const { lerp, clamp, smoothstep } = THREE.MathUtils;
+// a noise in space for the shaders, and its fine grain, fading out before it is finer than the screen's points
+const NOISE = `
+  float dice(vec3 p) { p = fract(p * 0.3183099 + 0.1) * 17.0; return fract(p.x * p.y * p.z * (p.x + p.y + p.z)); }
+  float noise(vec3 p) {
+    vec3 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
+    return mix(mix(mix(dice(i), dice(i + vec3(1, 0, 0)), f.x), mix(dice(i + vec3(0, 1, 0)), dice(i + vec3(1, 1, 0)), f.x), f.y),
+      mix(mix(dice(i + vec3(0, 0, 1)), dice(i + vec3(1, 0, 1)), f.x), mix(dice(i + vec3(0, 1, 1)), dice(i + vec3(1, 1, 1)), f.x), f.y), f.z);
+  }
+  float seen(float often, float point) { return 1.0 - smoothstep(0.3, 0.9, point * often); }
+  float grain(vec3 p, float often, float point) { return (noise(p * often) - 0.5) * seen(often, point); }`;
 const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
 const LIT = new THREE.Color(3.4, 1.9, 0.7), HEAD = new THREE.Color(5, 4.2, 2.6), BEAM = new THREE.Color(0.55, 0.45, 0.26);   // (brighter than white: they glow)
 const LANE = 0.05;        // (each way keeps to its right: two trains meeting never touch)
 const CHIMNEY = { Steelworks: 0xb9b4b8, Refinery: 0xd8d2cc, Mill: 0xf2eee6, Sawmill: 0xe9e2d6 };   // (their smoke)
-const BRIDGE = 0.2, LOW = 0.16;   // (a track's height over the sea; at most, under a mountain: a tunnel)
+const BRIDGE = 0.2, DEEP = 0.3;   // (a track's height over the sea; its depth under a mountain: a tunnel)
 
-// the matrix of a model at a point of the planet, looking along a way, moved to its right
+// the matrix of a model at a point of the planet, looking along a way; tilt: leaning with it
 const X = V(), Y = V(), Z = V(), P = V(), S = V();
-function stand(at, along, right = 0, size = S.set(1, 1, 1)) {
-  Y.copy(at).normalize(); X.crossVectors(Y, along).normalize(); Z.crossVectors(X, Y);
-  return new THREE.Matrix4().makeBasis(X, Y, Z).setPosition(P.copy(at).addScaledVector(X, -right)).scale(size);
+function stand(at, along, size = S.set(1, 1, 1), tilt = false) {
+  Y.copy(at).normalize(); X.crossVectors(Y, along).normalize();
+  if (tilt) Y.crossVectors(Z.copy(along).normalize(), X); else Z.crossVectors(X, Y);
+  return new THREE.Matrix4().makeBasis(X, Y, Z).setPosition(at).scale(size);
 }
 
 // the copies of one model, laid anew each time: begin, add…, end
@@ -48,6 +59,7 @@ class Skin {
   tri(color, ...points) { this.blend([color, color, color], ...points); }
   blend(colors, ...points) { points.forEach((p, i) => { this.pos.push(p.x, p.y, p.z); this.col.push(colors[i].r, colors[i].g, colors[i].b); }); }
   quad(color, a, b, c, d) { this.tri(color, a, b, c); this.tri(color, a, c, d); }
+  // (its triangles as one mesh's)
   geometry() {
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.Float32BufferAttribute(this.pos, 3));
@@ -67,7 +79,9 @@ export class View {
     this.look = { lon: 0, lat: 0.3, far: 30 };   // (where the camera is going)
     this.now = { ...this.look };                 // (where it is)
     this.sunAngle = 0; this.turning = true;
-    this.solid = new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: true, roughness: 0.85 });
+    this.solid = this.grained({ flatShading: true, roughness: 0.85 }, 0.22);
+    this.paving = this.grained({ roughness: 0.95, side: THREE.DoubleSide }, 0);
+    this.earth = this.earthMaterial();
     // lights that shine on the night's side only: windows, headlights
     this.sunWay = { value: V(1) }; this.time = { value: 0 };   // (shared by the shaders below)
     this.night = new THREE.ShaderMaterial({
@@ -92,6 +106,55 @@ export class View {
     this.pass = new RenderPass(null, this.camera);
     for (const p of [this.pass, new UnrealBloomPass(new THREE.Vector2(1, 1), 0.55, 0.6, 1.5), new OutputPass()]) this.composer.addPass(p);
     this.rich = true;   // (Light: no glow, one point a pixel)
+  }
+
+  // what is built: a grain in its colour, its walls and roofs laid in courses (how dark their joints)
+  grained(look, courses) {
+    const m = new THREE.MeshStandardMaterial({ vertexColors: true, ...look });
+    m.customProgramCacheKey = () => `grained ${courses}`;
+    m.onBeforeCompile = (s) => {
+      s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vAt;').replace('#include <begin_vertex>', `#include <begin_vertex>
+        vAt = position;
+        #ifdef USE_INSTANCING
+          vAt *= vec3(length(instanceMatrix[0].xyz), length(instanceMatrix[1].xyz), length(instanceMatrix[2].xyz));
+        #endif`);
+      s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>\nvarying vec3 vAt;${NOISE}`)
+        .replace('#include <color_fragment>', `#include <color_fragment>
+          float point = length(fwidth(vAt));
+          float joint = smoothstep(0.32, 0.5, abs(fract(vAt.y * 62.0) - 0.5)) * seen(62.0, point);
+          diffuseColor.rgb *= (1.0 + grain(vAt, 38.0, point) * 0.35 + grain(vAt, 170.0, point) * 0.5) * (1.0 - joint * ${courses.toFixed(2)});`);
+    };
+    return m;
+  }
+
+  // the ground: grass, sand, rock and snow, each its own texture; kind: how much of each at a corner, their borders frayed
+  // by the noise; row: a field's furrows, across this way
+  earthMaterial() {
+    const m = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95 });
+    m.onBeforeCompile = (s) => {
+      s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute vec4 kind; attribute vec3 row; varying vec4 vKind; varying vec3 vRow; varying vec3 vAt;')
+        .replace('#include <begin_vertex>', '#include <begin_vertex>\nvAt = position; vKind = kind; vRow = row;');
+      s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>\nvarying vec4 vKind; varying vec3 vRow; varying vec3 vAt;${NOISE}`)
+        .replace('#include <color_fragment>', `#include <color_fragment>
+          float point = length(fwidth(vAt)), broad = noise(vAt * 1.6) - 0.5;
+          float mid = grain(vAt, 7.0, point), small = grain(vAt, 29.0, point), tiny = grain(vAt, 115.0, point);
+          vec4 part = pow(max(vKind + (mid + small * 0.6) * vec4(0.5, -0.5, 0.6, -0.6), 0.0), vec4(3.0));
+          part /= dot(part, vec4(1.0)) + 0.0001;
+          vec3 grass = diffuseColor.rgb * (1.0 + mid * 0.55 + small * 0.6 + tiny * 0.8);
+          grass = mix(grass, grass * vec3(1.35, 1.08, 0.6), clamp(broad + mid * 0.6 + 0.2, 0.0, 1.0));
+          if (dot(vRow, vRow) > 0.1) grass = mix(diffuseColor.rgb * 1.15, diffuseColor.rgb * vec3(0.62, 0.5, 0.4), (0.5 + 0.5 * sin(dot(vAt, vRow) * 95.0)) * seen(30.0, point)) * (1.0 + tiny);
+          vec3 sand = vec3(0.80, 0.62, 0.34) * (1.0 + 0.07 * sin(dot(vAt, vec3(47.0, 33.0, -41.0)) + mid * 16.0) * seen(24.0, point) + small * 0.2 + tiny * 0.4);
+          float bed = sin(length(vAt) * 80.0 + mid * 10.0 + broad * 8.0);
+          vec3 rock = mix(vec3(0.25, 0.215, 0.19), vec3(0.56, 0.5, 0.43), clamp(0.5 + mid * 0.9 + small * 0.7 + bed * 0.2 * seen(16.0, point), 0.0, 1.0)) * (1.0 + tiny * 0.6);
+          vec3 snow = vec3(0.84, 0.9, 0.98) * (1.0 + mid * 0.1 + small * 0.08 + tiny * 0.15);
+          diffuseColor.rgb = grass * part.x + sand * part.y + rock * part.z + snow * part.w;
+          float bump = part.x * (small * 0.005 + tiny * 0.0012) + part.y * small * 0.003 + part.z * (mid * 0.04 + small * 0.009) + part.w * mid * 0.012;`)
+        .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
+          vec3 across = dFdx(-vViewPosition), along = dFdy(-vViewPosition), r1 = cross(along, normal), r2 = cross(normal, across);
+          float turn = dot(across, r1);
+          normal = normalize(abs(turn) * normal - sign(turn) * (dFdx(bump) * r1 + dFdy(bump) * r2));`);
+    };
+    return m;
   }
 
   // the sea: clear and foaming at its shores (shore: 1 on a coast, 0 far out), ripples tilting its light
@@ -129,7 +192,7 @@ export class View {
     this.pass.scene = scene;
     this.sun = new THREE.DirectionalLight(0xffe9c4, 3.6);
     this.moon = new THREE.DirectionalLight(0x7f9dff, 0.75);   // (across from the sun: the night is blue, never black)
-    const reach = this.R + 1, cam = this.sun.shadow.camera;
+    const reach = this.R + 1.5, cam = this.sun.shadow.camera;
     this.sun.castShadow = true;
     this.sun.shadow.mapSize.set(4096, 4096);
     Object.assign(cam, { left: -reach, right: reach, top: reach, bottom: -reach, near: 1, far: 4 * reach });
@@ -138,19 +201,18 @@ export class View {
     this.sky();
     this.ground();
     this.clouds();
-    this.tracks = new THREE.Mesh(new THREE.BufferGeometry(), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9, side: THREE.DoubleSide }));
-    this.tracks.receiveShadow = this.tracks.castShadow = true;
+    this.tracks = new THREE.Mesh(new THREE.BufferGeometry(), this.paving);
+    this.tracks.receiveShadow = true;   // (casting none: its low sides would shade its own top)
     scene.add(this.tracks);
     const copies = (name, max, material = this.solid) => new Copies(scene, name, material, max);
-    this.still = { tree: copies('tree', 9000), leaf: copies('leaf', 9000), bush: copies('bush', 6000), rock: copies('rock', 3000), peak: copies('peak', 900), house: copies('house', 2600), tower: copies('tower', 1200), spire: copies('spire', 60), lamp: copies('lamp', 6000, this.night), pool: copies('pool', 900, this.night) };
+    this.still = { tree: copies('tree', 9000), leaf: copies('leaf', 9000), bush: copies('bush', 6000), rock: copies('rock', 3000), mouth: copies('mouth', 400), house: copies('house', 2600), tower: copies('tower', 1200), spire: copies('spire', 60), lamp: copies('lamp', 6000, this.night), pool: copies('pool', 900, this.night) };
     for (const m of Object.keys(MODE)) this.still[`${m}_stop`] = copies(`${m}_stop`, 200);
     for (const k of Object.keys(INDUSTRY)) this.still[k] = copies(k, 12);
     this.moving = { loco: copies('loco', 400), wagon: copies('wagon', 1600), coach: copies('coach', 1600), puff: copies('puff', 1500), truck: copies('truck', 600), ship: copies('ship', 300), plane: copies('plane', 200), head: copies('lamp', 1500, this.night), beam: copies('beam', 1500, this.night) };
     this.puffs = [];
-    // the cells pointed at: flat hexagons laid over the ground
-    this.marks = new THREE.InstancedMesh(new THREE.CircleGeometry(0.3, 6).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ transparent: true, opacity: 0.55, depthWrite: false }), 600);
-    this.marks.frustumCulled = false; this.marks.count = 0;
-    this.marks.setColorAt(0, new THREE.Color());
+    // the cells pointed at, laid over the ground
+    this.marks = new THREE.Mesh(new THREE.BufferGeometry(), new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, depthWrite: false }));
+    this.marks.frustumCulled = false;
     scene.add(this.marks);
     this.goTo(game.towns[0].cell, this.R * 2.6);
     this.now = { lon: this.look.lon - 1.3, lat: 0, far: this.R * 7 };   // (it opens from afar, turning in)
@@ -204,79 +266,120 @@ export class View {
     sky.begin();
     for (let i = 0; i < n; i++) {
       const lat = (rnd() - 0.5) * 2.2, lon = rnd() * 7, up = V(Math.sin(lon) * Math.cos(lat), Math.sin(lat), Math.cos(lon) * Math.cos(lat)), big = 0.6 + rnd() * 0.9;
-      sky.add(stand(up.clone().multiplyScalar(this.R + 1.5 + rnd() * 0.5), V(0, 1, 0), 0, S.set(big * 1.5, big * 0.8, big)));
+      sky.add(stand(up.clone().multiplyScalar(this.R + 2 + rnd() * 0.5), V(0, 1, 0), S.set(big * 1.5, big * 0.8, big)));
     }
     sky.end();
     sky.mesh.receiveShadow = false; sky.mesh.renderOrder = 5;
     this.cloudMesh = sky.mesh;
   }
 
-  // each cell a flat top at its terrain's height, and a wall down to each lower neighbour (their edge is shared). Its
-  // corner k is shared with its neighbours k - 1 and k: the land's colours, the sea's depths blend there by construction
+  // a fan of triangles for each cell, its corners at the relief's heights (world.js); its corner k is shared with its
+  // neighbours k - 1 and k: colours, textures and the sea's depths blend there by construction
   ground() {
-    const { cells, land } = this.game, skin = new Skin(), sea = new Skin(), shore = [], rnd = random(11);
-    const tints = land.map((l) => new THREE.Color(LAND[l].color).multiplyScalar(0.92 + rnd() * 0.14));
+    const { cells, land, tops, ground, industries } = this.game, skin = new Skin(), sea = new Skin(), cliff = new Skin(), shore = [], kinds = [], rows = [], rnd = random(11);
+    const tints = land.map((l) => new THREE.Color(LAND[l].color).multiplyScalar(0.9 + rnd() * 0.16));
+    // the fields round each farm, each its crop and the way of its furrows
+    this.fields = new Map(industries.filter((d) => d.kind === 'Farm').flatMap((d) => cells[d.cell].nb).filter((c) => land[c] === 'plain').map((c) => {
+      const { center, corners } = cells[c];
+      tints[c].set([0xd8b63c, 0x9dbb48, 0xc79a4a, 0x7fa53c][Math.floor(rnd() * 4)]);
+      return [c, corners[Math.floor(rnd() * 3)].clone().sub(center).normalize()];
+    }));
     // how near a coast each sea cell is: 0.75 beside one, less and less out to 0
     const near = land.map((l) => (l === 'sea' ? 0 : 1));
     for (const [from, to] of [[1, 0.75], [0.75, 0.5], [0.5, 0.25]]) cells.forEach(({ nb }, i) => { if (!near[i] && nb.some((j) => near[j] === from)) near[i] = to; });
-    const CLIFF = new THREE.Color(0xc39a62), ROCK = new THREE.Color(0x7d7472), FOOT = new THREE.Color(0x9c7a50);
+    // grass, sand, rock, snow: the terrain's, then snow over the heights
+    const KIND = { sand: [0, 1, 0, 0], mountain: [0, 0, 1, 0], snow: [0, 0, 0, 1], hill: [0.72, 0, 0.28, 0] };
+    const mix = (list, h) => {
+      const white = smoothstep(h, 0.95, 1.2), w = [0, 1, 2, 3].map((a) => list.reduce((sum, j) => sum + (KIND[land[j]] ?? [1, 0, 0, 0])[a], 0) / list.length * (1 - white));
+      w[3] += white;
+      return w;
+    };
+    const ROCK = new THREE.Color(0xa48a68), FOOT = new THREE.Color(0x6f5a44), NONE = V();
+    const owner = { land: [], sea: [] };   // (each triangle's cell: what a click on it means)
     cells.forEach(({ center, corners, nb }, i) => {
-      const { h } = LAND[land[i]], n = corners.length, up = (c, H = h) => c.clone().multiplyScalar(this.R + H), wet = land[i] === 'sea';
-      const beside = (k) => [i, nb[(k + n - 1) % n], nb[k]];
-      const hue = (k) => { const c = new THREE.Color(0, 0, 0), on = beside(k).filter((j) => land[j] !== 'sea'); for (const j of on) c.add(tints[j]); return c.multiplyScalar(1 / on.length); };
+      const n = corners.length, up = (c, h) => c.clone().multiplyScalar(this.R + h), wet = land[i] === 'sea', field = this.fields.get(i);
+      const beside = (k) => [i, nb[(k + n - 1) % n], nb[k]], dry = (k) => beside(k).filter((j) => land[j] !== 'sea');
+      const hue = (k) => { const c = new THREE.Color(0, 0, 0), on = dry(k); for (const j of on) c.add(tints[j]); return c.multiplyScalar(1 / on.length); };
       const depth = (k) => Math.max(...beside(k).map((j) => near[j]));
       corners.forEach((c, k) => {
-        const m = (k + 1) % n, d = corners[m], low = LAND[land[nb[k]]].h;
-        if (wet) { sea.tri(CLIFF, up(center), up(c), up(d)); shore.push(near[i], depth(k), depth(m)); }
-        else skin.blend([tints[i], hue(k), hue(m)], up(center), up(c), up(d));
-        if (low >= h) return;
-        const [top, foot] = land[i] === 'mountain' ? [ROCK, ROCK] : [CLIFF, FOOT];
-        skin.blend([foot, foot, top], up(c, low), up(d, low), up(d)); skin.blend([foot, top, top], up(c, low), up(d), up(c));
+        const m = (k + 1) % n, d = corners[m];
+        if (wet) { sea.tri(ROCK, up(center, 0), up(c, 0), up(d, 0)); shore.push(near[i], depth(k), depth(m)); owner.sea.push(i); return; }
+        skin.blend(field ? [tints[i], tints[i], tints[i]] : [tints[i], hue(k), hue(m)], up(center, ground[i]), up(c, tops[i][k]), up(d, tops[i][m]));
+        kinds.push(...mix([i], ground[i]), ...mix(dry(k), tops[i][k]), ...mix(dry(m), tops[i][m]));
+        for (let v = 0; v < 3; v++) rows.push(...(field ?? NONE));
+        owner.land.push(i);
+        if (land[nb[k]] !== 'sea') return;
+        cliff.blend([FOOT, FOOT, ROCK], up(c, -0.05), up(d, -0.05), up(d, tops[i][m])); cliff.blend([FOOT, ROCK, ROCK], up(c, -0.05), up(d, tops[i][m]), up(c, tops[i][k]));
       });
     });
-    const water = sea.geometry(), { position, normal } = water.attributes;
-    for (let i = 0; i < position.count; i++) normal.setXYZ(i, ...V().fromBufferAttribute(position, i).normalize());   // (round, not faceted)
+    const soil = skin.geometry(), water = sea.geometry();
+    soil.setAttribute('kind', new THREE.Float32BufferAttribute(kinds, 4));
+    soil.setAttribute('row', new THREE.Float32BufferAttribute(rows, 3));
     water.setAttribute('shore', new THREE.Float32BufferAttribute(shore, 1));
-    for (const [g, m] of [[skin.geometry(), this.solid], [water, this.sea]]) {
+    // the slopes round, not faceted: a point's normal is the sum of its triangles'
+    const { position, normal } = soil.attributes, sums = new Map(), key = (v) => [0, 1, 2].map((a) => Math.round(position.array[v * 3 + a] * 1e3)).join();
+    const keys = Array.from({ length: position.count }, (_, v) => key(v));
+    keys.forEach((k, v) => { if (!sums.has(k)) sums.set(k, V()); sums.get(k).add(P.fromBufferAttribute(normal, v)); });
+    keys.forEach((k, v) => normal.setXYZ(v, ...P.copy(sums.get(k)).normalize()));
+    for (let v = 0; v < water.attributes.position.count; v++) water.attributes.normal.setXYZ(v, ...P.fromBufferAttribute(water.attributes.position, v).normalize());
+    this.floor = [[soil, this.earth, owner.land], [water, this.sea, owner.sea], [cliff.geometry(), this.solid]].map(([g, m, of]) => {
       const mesh = new THREE.Mesh(g, m);
       mesh.receiveShadow = mesh.castShadow = true;
+      mesh.userData.of = of;
       this.scene.add(mesh);
-    }
+      return mesh;
+    }).slice(0, 2);
+    this.faces = [];   // (another planet's planes forgotten)
   }
 
   // ============================================================================
   // PART 2 — WAYS: a track's curve through a cell, the same for its drawing and for what runs on it
   // ============================================================================
-  deck(cell) { const l = this.game.land[cell]; return l === 'sea' ? BRIDGE : Math.min(LAND[l].h, LOW) + 0.012; }
-  heart(cell, h) { return this.game.cells[cell].center.clone().multiplyScalar(this.R + h); }
-  // the middle of a cell's edge k, at the higher of the two cells it parts
-  edge(cell, k, h) {
-    const { corners, nb } = this.game.cells[cell];
-    return corners[k].clone().add(corners[(k + 1) % corners.length]).normalize().multiplyScalar(this.R + (h ?? Math.max(this.deck(cell), this.deck(nb[k]))));
+  // the ground's distance to the planet's middle along a way from it: the plane of the triangle it goes through
+  surface(cell, way) {
+    const { cells, tops, ground } = this.game;
+    this.faces[cell] ??= cells[cell].corners.map((c, k, all) => {
+      const m = (k + 1) % all.length, { center } = cells[cell], a = center.clone().multiplyScalar(this.R + ground[cell]);
+      const b = c.clone().multiplyScalar(this.R + tops[cell][k]), d = all[m].clone().multiplyScalar(this.R + tops[cell][m]), n = b.sub(a).cross(d.sub(a));
+      return { from: center.clone().cross(c), to: all[m].clone().cross(center), n, far: n.dot(a) };
+    });
+    const f = this.faces[cell].find(({ from, to }) => way.dot(from) >= 0 && way.dot(to) >= 0) ?? this.faces[cell][0];
+    return f.far * way.length() / f.n.dot(way);
   }
-  // the point t (0 to 1) from edge a to edge b, bent toward the cell's heart, and its way; an end missing: the heart itself
-  bend(cell, a, b, t, h) {
-    const c = this.heart(cell, h ?? this.deck(cell)), p = a < 0 ? c : this.edge(cell, a, h), q = b < 0 ? c : this.edge(cell, b, h);
+  // a cell's middle, so high above its ground
+  heart(cell, above = 0) { return this.game.cells[cell].center.clone().multiplyScalar(this.R + this.game.ground[cell] + above); }
+  // the middle of a cell's edge k, on the ground; between two sea cells, a bridge's height; inside a mountain, a tunnel's
+  edge(cell, k) {
+    const { cells, land, tops } = this.game, { corners, nb } = cells[cell], m = (k + 1) % corners.length, both = [land[cell], land[nb[k]]];
+    const on = (tops[cell][k] + tops[cell][m]) / 2, h = both.every((l) => l === 'sea') ? BRIDGE : both.every((l) => l === 'mountain') ? on - DEEP : on;
+    return corners[k].clone().add(corners[m]).normalize().multiplyScalar(this.R + h);
+  }
+  // the point t (0 to 1) from edge a to edge b, bent toward the cell's heart, so far to the right; an end missing: the
+  // heart itself. On land it lies on the ground; level: at that height (a ship)
+  bend(cell, a, b, t, right = 0, level) {
+    const l = this.game.land[cell], c = this.heart(cell, l === 'sea' ? BRIDGE : l === 'mountain' ? -DEEP : 0), p = a < 0 ? c : this.edge(cell, a), q = b < 0 ? c : this.edge(cell, b);
     const m = a < 0 || b < 0 ? p.clone().add(q).multiplyScalar(0.5) : c, u = 1 - t;
-    return { at: V().addScaledVector(p, u * u).addScaledVector(m, 2 * u * t).addScaledVector(q, t * t),
-      along: V().addScaledVector(p, -u).addScaledVector(m, u - t).addScaledVector(q, t) };
+    const at = V().addScaledVector(p, u * u).addScaledVector(m, 2 * u * t).addScaledVector(q, t * t), high = at.length();
+    const along = V().addScaledVector(p, -u).addScaledVector(m, u - t).addScaledVector(q, t);
+    at.addScaledVector(along.cross(at).normalize(), right);
+    return at.setLength(level !== undefined ? this.R + level : l === 'sea' || l === 'mountain' ? high : this.surface(cell, at));
   }
-  // where a vehicle is, s cells along its path (each cell's heart a whole number)
-  along(path, s, h) {
+  // where a vehicle is, s cells along its path (each cell's heart a whole number), and its way, up and down the slopes
+  along(path, s, right, level) {
     const i = Math.round(s), nb = this.game.cells[path[i]].nb, arm = (j) => (j < 0 || j >= path.length ? -1 : nb.indexOf(path[j]));
-    const a = arm(i - 1), b = arm(i + 1), t = s - i + 0.5;
-    return this.bend(path[i], a, b, a < 0 ? t * 2 - 1 : b < 0 ? t * 2 : t, h);
+    const a = arm(i - 1), b = arm(i + 1), half = s - i + 0.5, t = a < 0 ? half * 2 - 1 : b < 0 ? half * 2 : half;
+    const on = (u) => this.bend(path[i], a, b, clamp(u, 0, 1), right, level);
+    return { at: on(t), along: on(t + 0.08).sub(on(t - 0.08)) };
   }
 
   drawTracks() {
     const { game } = this, skin = new Skin(), tint = (c) => new THREE.Color(c);
-    const BED = tint(0xb9a684), STEEL = tint(0x59606b), ROAD = tint(0x5a5f69), LINE = tint(0xf2e9cf), WALL = tint(0x9d9280), HOLE = tint(0x26232a);
-    // a band along a curve, from x to y across, lifted
-    const band = (color, curve, x, y, lift, wall = 0) => {
+    const BED = tint(0xa08d70), STEEL = tint(0x59606b), ROAD = tint(0x5a5f69), LINE = tint(0xf2e9cf), WALL = tint(0x9d9280);
+    // a band of a way through a cell, from x to y across, lifted off the ground, with walls down its sides
+    const band = (color, [cell, a, b], x, y, lift, wall = 0) => {
       let before;
-      for (const { at, along } of curve) {
-        const up = at.clone().normalize(), right = along.clone().cross(up).normalize();
-        const p = (d, l) => at.clone().addScaledVector(right, d).addScaledVector(up, l);
+      for (let i = 0; i <= 8; i++) {
+        const p = (d, l) => { const v = this.bend(cell, a, b, i / 8, d); return v.setLength(v.length() + l); };
         const now = [p(x, lift), p(y, lift), p(x, lift - wall), p(y, lift - wall)];
         if (before) {
           skin.quad(color, before[0], before[1], now[1], now[0]);
@@ -291,21 +394,17 @@ export class View {
         const { nb } = game.cells[cell], arms = nb.map((_, k) => k).filter((k) => mask >> k & 1);
         // an end or a stop: straight to its heart; elsewhere, a curve from each arm to each other
         const ways = arms.length === 1 || game.stationAt.has(cell) ? arms.map((k) => [k, -1]) : arms.flatMap((a, i) => arms.slice(i + 1).map((b) => [a, b]));
-        for (const [a, b] of ways) {
-          const curve = [0, 0.2, 0.4, 0.6, 0.8, 1].map((t) => this.bend(cell, a, b, t));
-          if (track === 'road') { band(ROAD, curve, -0.1, 0.1, 0.003, 0.06); band(LINE, curve, -0.005, 0.005, 0.006); continue; }
-          band(BED, curve, -0.1, 0.1, 0.001, 0.06);
-          for (const x of [-LANE, LANE]) for (const r of [-0.02, 0.02]) band(STEEL, curve, x + r - 0.005, x + r + 0.005, 0.009);
+        // (inside a mountain, a tunnel: only its mouths are seen, among what stands)
+        for (const [a, b] of game.land[cell] === 'mountain' ? [] : ways) {
+          const way = [cell, a, b];
+          if (track === 'road') { band(ROAD, way, -0.1, 0.1, 0.026, 0.08); band(LINE, way, -0.005, 0.005, 0.031); continue; }
+          band(BED, way, -0.1, 0.1, 0.022, 0.08);
+          for (const x of [-LANE, LANE]) for (const r of [-0.02, 0.02]) band(STEEL, way, x + r - 0.005, x + r + 0.005, 0.03);
         }
-        for (const k of arms) {
-          // a bridge's pier under its edge, a tunnel's mouth at a mountain's foot
-          const e = this.edge(cell, k), low = this.edge(cell, k, -0.02), across = this.heart(cell, 0).sub(low).cross(low).setLength(0.06);
-          if (game.land[cell] === 'sea') skin.quad(WALL, low.clone().sub(across), low.clone().add(across), e.clone().add(across), e.clone().sub(across));
-          if (game.land[cell] === 'mountain' && game.land[nb[k]] !== 'mountain') {
-            const out = this.heart(nb[k], 0).sub(this.heart(cell, 0)).setLength(0.012), roof = this.edge(cell, k, LAND.mountain.h - 0.02).add(out);
-            across.setLength(0.11); e.add(out);
-            skin.quad(HOLE, e.clone().sub(across), e.clone().add(across), roof.clone().add(across), roof.clone().sub(across));
-          }
+        // a bridge's pier under its edge
+        if (game.land[cell] === 'sea') for (const k of arms) {
+          const e = this.edge(cell, k), low = e.clone().setLength(this.R - 0.02), across = this.heart(cell).sub(low).cross(low).setLength(0.06);
+          skin.quad(WALL, low.clone().sub(across), low.clone().add(across), e.clone().add(across), e.clone().sub(across));
         }
       });
     }
@@ -318,43 +417,45 @@ export class View {
   // ============================================================================
   // (houses and trees stand toward a cell's corners, tracks leave by its edges: they never meet)
   drawStill() {
-    const { game, still } = this, { cells, land } = game, rnd = random(3);
+    const { game, still } = this, { cells, land, tops, ground } = game, rnd = random(3);
     for (const c of Object.values(still)) c.begin();
     cells.forEach(({ center, corners }, i) => {
-      const h = LAND[land[i]].h, dice = corners.map(() => [rnd(), rnd()]);   // (drawn for every cell: one built on never moves the others)
-      const corner = (k, r) => center.clone().lerp(corners[k], r).normalize().multiplyScalar(this.R + h);
-      const heart = this.heart(i, h), town = game.townAt.get(i), stop = game.stationAt.get(i);
+      const dice = corners.map(() => [rnd(), rnd()]);   // (drawn for every cell: one built on never moves the others)
+      const corner = (k, r) => center.clone().lerp(corners[k], r).normalize().multiplyScalar(this.R + lerp(ground[i], tops[i][k], r));
+      const heart = this.heart(i), town = game.townAt.get(i), stop = game.stationAt.get(i);
       if (game.industryAt.has(i)) return still[game.industryAt.get(i).kind].add(stand(heart, corners[0]));
       if (stop) {
         const track = MODE[stop.mode].track, arm = track ? cells[i].nb.findIndex((_, k) => game[track][i] >> k & 1) : -1;
         // (a dock looks away from its shore)
         const shore = stop.mode === 'ship' ? cells[i].nb.findIndex((j) => land[j] !== 'sea' || game.industryAt.has(j)) : -1;
-        const way = arm >= 0 ? this.edge(i, arm, h) : shore >= 0 ? heart.clone().multiplyScalar(2).sub(this.edge(i, shore, h)) : corners[0];
+        const way = arm >= 0 ? this.edge(i, arm) : shore >= 0 ? heart.clone().multiplyScalar(2).sub(this.edge(i, shore)) : corners[0];
         return still[`${stop.mode}_stop`].add(stand(heart, way.clone().sub(heart)));
       }
       if (town) {
-        still.pool.add(stand(heart.clone().setLength(heart.length() + 0.02), center.clone().sub(corners[0]), 0, S.set(1.1, 1, 1.1)), 0x6a3f14);
+        still.pool.add(stand(heart.clone().setLength(heart.length() + 0.035), center.clone().sub(corners[0]), S.set(1.1, 1, 1.1)), 0x6a3f14);
         const near = 1 - town.cells.indexOf(i) / 19, busy = town.pop / 9000;
         corners.forEach((_, k) => {
           const [a, b] = dice[k], tall = near * busy * (0.4 + a) > 0.16, at = corner(k, 0.6);
           const wide = 0.09 + b * 0.035, first = i === town.cell && !k, high = tall ? 0.12 + near * busy * 0.5 * (0.5 + a) : 0.07 + a * 0.05;
-          if (first) return still.spire.add(stand(at, heart.clone().sub(at), 0, S.set(1.15, 1.15, 1.15)), 0x5f7f96);
-          still[tall ? 'tower' : 'house'].add(stand(at, center, 0, S.set(wide, high, wide)), tall ? [0xdfe6ea, 0xf0d9b8, 0xb9cdd8][k % 3] : [0xc4594a, 0xd98b4a, 0x5f7f96, 0xb5704f][Math.floor(a * 4)]);
+          if (first) return still.spire.add(stand(at, heart.clone().sub(at), S.set(1.15, 1.15, 1.15)), 0x5f7f96);
+          still[tall ? 'tower' : 'house'].add(stand(at, center, S.set(wide, high, wide)), tall ? [0xdfe6ea, 0xf0d9b8, 0xb9cdd8][k % 3] : [0xc4594a, 0xd98b4a, 0x5f7f96, 0xb5704f][Math.floor(a * 4)]);
           for (let y = tall ? 0.17 : 0.28; y < (tall ? 0.9 : 0.5); y += tall ? 0.22 : 1) {
             const lit = at.clone().setLength(at.length() + high * y);
-            still.lamp.add(stand(lit, center, 0, S.set(wide * 1.05, 0.014, wide * 1.05)), LIT);
+            still.lamp.add(stand(lit, center, S.set(wide * 1.05, 0.014, wide * 1.05)), LIT);
           }
         });
         return;
       }
-      if (land[i] === 'mountain') return still.peak.add(stand(heart, corners[0], 0, S.set(1, 0.7 + dice[0][0] * 0.7, 1)));
-      const trees = { forest: 0.85, plain: 0.07, hill: 0.12, snow: 0.2 }[land[i]] ?? 0;
+      if (this.fields.has(i)) return;
+      // a tunnel's mouths, looking out of the mountain
+      if (land[i] === 'mountain') cells[i].nb.forEach((j, k) => { if ((game.rail[i] | game.road[i]) >> k & 1 && land[j] !== 'mountain') { const e = this.edge(i, k); still.mouth.add(stand(e, this.heart(j).sub(e))); } });
+      const trees = { forest: 0.85, plain: 0.07, hill: 0.12, snow: 0.2, mountain: ground[i] < 0.85 ? 0.22 : 0 }[land[i]] ?? 0;
       corners.forEach((_, k) => {
         const [a, b] = dice[k], big = 0.75 + b * 0.6;
-        const at = stand(corner(k, 0.55 + b * 0.2), corners[(k + 2) % corners.length].clone().sub(center), 0, S.set(big, big, big)), round = land[i] !== 'snow' && (i * 7 + k) % 5 < 2;
+        const at = stand(corner(k, 0.55 + b * 0.2), corners[(k + 2) % corners.length].clone().sub(center), S.set(big, big, big)), round = land[i] !== 'snow' && (i * 7 + k) % 5 < 2;
         if (a < trees) still[round ? 'leaf' : 'tree'].add(at, land[i] === 'snow' ? 0xdfe9ea : (round ? [0x7fb04a, 0x9abf4e, 0xd9a441] : [0x3f8a4f, 0x57964a, 0x2f7558])[(i + k) % 3]);
         else if (a > 0.86 && land[i] === 'plain') still.bush.add(at, [0x6fa347, 0x8bb552, 0xe7a9b8][(i + k) % 3]);
-        else if (a > 0.9 && land[i] !== 'sea') still.rock.add(at, 0xa8a09a);
+        else if (a > (land[i] === 'mountain' ? 0.7 : 0.93) && land[i] !== 'sea') still.rock.add(at, 0xa8a09a);
       });
     });
     for (const c of Object.values(still)) c.end();
@@ -366,18 +467,17 @@ export class View {
   drawVehicles(dt) {
     const { game, moving } = this;
     for (const c of Object.values(moving)) c.begin();
-    const beam = (at, along, right, ahead) => {
+    const beam = (at, along, ahead) => {
       const nose = at.clone().addScaledVector(along.clone().normalize(), ahead);
-      moving.head.add(stand(nose, along, right, S.set(0.04, 0.02, 0.012)), HEAD);
-      moving.beam.add(stand(nose.setLength(nose.length() - 0.02), along, right, S.set(1.2, 1, 1.6)), BEAM);
+      moving.head.add(stand(nose, along, S.set(0.04, 0.02, 0.012)), HEAD);
+      moving.beam.add(stand(nose.setLength(nose.length() - 0.015), along, S.set(1.2, 1, 1.6), true), BEAM);
     };
     // smoke, steam and foam: a puff left behind, rising, swelling then gone
     const smoke = (at, color, size, rise, rate = 7) => {
       if (this.puffs.length < 1500 && Math.random() < dt * rate) this.puffs.push({ at: at.clone(), color, size: size * (0.7 + Math.random() * 0.6), rise, age: 0 });
     };
     for (const d of game.industries) {
-      const { h } = LAND[game.land[d.cell]];
-      if (this.now.far < 25 && CHIMNEY[d.kind]) smoke(this.heart(d.cell, h + 0.36), CHIMNEY[d.kind], 0.11, 0.22, 2.5);
+      if (this.now.far < 25 && CHIMNEY[d.kind]) smoke(this.heart(d.cell, 0.36), CHIMNEY[d.kind], 0.11, 0.22, 2.5);
     }
     this.places = new Map();   // (each vehicle's point: what the camera follows)
     for (const v of game.vehicles) {
@@ -388,48 +488,47 @@ export class View {
       if (mode === 'plane') {
         const [a, b] = v.path.map((c) => game.cells[c].center), t = v.s, wide = a.angleTo(b);
         const on = (u) => a.clone().multiplyScalar(Math.sin((1 - u) * wide)).addScaledVector(b, Math.sin(u * wide)).normalize()
-          .multiplyScalar(this.R + 0.1 + 1.1 * smoothstep(Math.min(u, 1 - u) * wide * this.R, 0, 4));
+          .multiplyScalar(this.R + 0.05 + lerp(...v.path.map((c) => game.ground[c]), u) + 1.6 * smoothstep(Math.min(u, 1 - u) * wide * this.R, 0, 4));
         const at = on(t), along = on(Math.min(1, t + 0.01)).sub(on(Math.max(0, t - 0.01)));
-        moving.plane.add(stand(at, along), color); beam(at, along, 0, 0.18);
+        moving.plane.add(stand(at, along), color); beam(at, along, 0.18);
         smoke(at.clone().addScaledVector(along.clone().normalize(), -0.18), 0xffffff, 0.045, 0, 22);
         this.places.set(v.id, at);
         continue;
       }
-      const cargo = Object.keys(v.load), h = mode === 'ship' ? 0.004 : undefined;
+      const cargo = Object.keys(v.load), ship = mode === 'ship';
       for (let k = 0; k < MODE[mode].cars; k++) {
         const s = v.s - k * CAR;
         if (s <= 0 || s >= last) continue;   // (still, or already, inside a stop)
-        const { at, along } = this.along(v.path, s, h);
-        at.setLength(at.length() + (h ?? 0.012));
-        const right = mode === 'ship' ? 0.09 : LANE;
+        const { at, along } = this.along(v.path, s, ship ? 0.09 : LANE, ship ? 0.004 : undefined);
+        at.setLength(at.length() + (ship ? 0 : 0.03));
+        const place = stand(at, along, undefined, true);
         if (k) {
           const what = cargo[(k - 1) % cargo.length];
-          if (!what || what === 'Passengers') moving.coach.add(stand(at, along, right), color); else moving.wagon.add(stand(at, along, right), CARGO[what].color);
+          if (!what || what === 'Passengers') moving.coach.add(place, color); else moving.wagon.add(place, CARGO[what].color);
         } else {
-          const place = stand(at, along, right), from = (x, y, z) => V(x, y, z).applyMatrix4(place);
+          const from = (x, y, z) => V(x, y, z).applyMatrix4(place);
           if (mode === 'train') smoke(from(0, 0.11, 0.045), 0xf4f1ea, 0.06, 0.2);
-          if (mode === 'ship') { smoke(from(0, 0.15, -0.08), 0xd8d6d2, 0.05, 0.15, 4); smoke(from((Math.random() - 0.5) * 0.09, -0.005, -0.12), 0xffffff, 0.05, 0, 16); } moving[mode === 'train' ? 'loco' : mode].add(stand(at, along, right), color); beam(at.clone().setLength(at.length() + 0.03), along, right, mode === 'ship' ? 0.17 : 0.075); this.places.set(v.id, at); }
+          if (mode === 'ship') { smoke(from(0, 0.15, -0.08), 0xd8d6d2, 0.05, 0.15, 4); smoke(from((Math.random() - 0.5) * 0.09, -0.005, -0.12), 0xffffff, 0.05, 0, 16); } moving[mode === 'train' ? 'loco' : mode].add(place, color); beam(at.clone().setLength(at.length() + 0.03), along, mode === 'ship' ? 0.17 : 0.075); this.places.set(v.id, at); }
       }
     }
     this.puffs = this.puffs.filter((p) => (p.age += dt / 1.8) < 1);
     for (const p of this.puffs) {
       p.at.setLength(p.at.length() + p.rise * dt);
       const r = p.size * Math.sin(Math.PI * (0.18 + 0.82 * p.age));
-      moving.puff.add(stand(p.at, V(0.3, 1, 0.2), 0, S.set(r, p.rise ? r : r * 0.4, r)), p.color);
+      moving.puff.add(stand(p.at, V(0.3, 1, 0.2), S.set(r, p.rise ? r : r * 0.4, r)), p.color);
     }
     for (const c of Object.values(moving)) c.end();
   }
 
   // the cells pointed at: [cell, colour]
   mark(list) {
-    const color = new THREE.Color();
-    this.marks.count = Math.min(600, list.length);
-    list.slice(0, 600).forEach(([cell, c], i) => {
-      const { center, corners } = this.game.cells[cell];
-      this.marks.setMatrixAt(i, stand(this.heart(cell, Math.max(LAND[this.game.land[cell]].h, 0) + 0.03), corners[0].clone().sub(center)));
-      this.marks.setColorAt(i, color.set(c));
-    });
-    this.marks.instanceMatrix.needsUpdate = this.marks.instanceColor.needsUpdate = true;
+    const color = new THREE.Color(), skin = new Skin(), { cells, tops } = this.game;
+    for (const [cell, c] of list) {
+      const { corners } = cells[cell], on = (k) => corners[k].clone().lerp(cells[cell].center, 0.08).setLength(this.R + tops[cell][k] * (this.game.land[cell] === 'sea' ? 0 : 1) + 0.035);
+      corners.forEach((_, k) => skin.tri(color.set(c), this.heart(cell, 0.035), on(k), on((k + 1) % corners.length)));
+    }
+    this.marks.geometry.dispose();
+    this.marks.geometry = skin.geometry();
   }
 
   // ============================================================================
@@ -452,20 +551,12 @@ export class View {
   }
   zoom(by) { this.aim(this.look.lon, this.look.lat, this.look.far * by); }
 
-  // the cell under a point of the screen: the ray's point on the planet, then from cell to nearer cell
+  // the cell under a point of the screen: the first triangle of the ground or the sea its ray meets
   pick(x, y) {
     const ray = new THREE.Raycaster();
     ray.setFromCamera(new THREE.Vector2((x / innerWidth) * 2 - 1, 1 - (y / innerHeight) * 2), this.camera);
-    const p = ray.ray.intersectSphere(new THREE.Sphere(V(), this.R + 0.08), V());
-    if (!p) return -1;
-    const { cells } = this.game, near = (c) => cells[c].center.dot(p);
-    let c = this.picked ?? 0;
-    if (c >= cells.length) c = 0;
-    for (;;) {
-      const best = cells[c].nb.reduce((a, b) => (near(b) > near(a) ? b : a), c);
-      if (best === c) return this.picked = c;
-      c = best;
-    }
+    const [hit] = ray.intersectObjects(this.floor);
+    return hit ? hit.object.userData.of[hit.faceIndex] : -1;
   }
   // a cell's place on the screen; null behind the planet
   onScreen(cell, lift = 0.3) {

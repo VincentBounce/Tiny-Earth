@@ -6,6 +6,9 @@ Bomb Earth), `src/world.js` (terrain, towns, industries, all from the seed), `sr
 (hands, panels, clock).
 
 - A track's curve through a cell is one function, `View.bend`: the track drawn and the vehicle on it both take it.
+- The relief: a height per corner, the mean of the three cells it joins (`relief`, world.js), so the ground is one surface.
+  `View.surface` gives its height anywhere: tracks, vehicles, houses and trees all stand on it. No model for mountains.
+- Textures are made in the shaders (`earthMaterial`, `grained`), from noise in space: no picture, no seam.
 - Houses and trees stand at a cell's corners, tracks leave by its edges: they never meet.
 - A cell is 0.6 wide on every size: the planet's radius is size / 2.
 - Links: `?seed=7` a planet, `&size=` 10 to 30, `&demo` a network at work, `&far=` the camera, `&sun=` where the sun starts (0 over the first town, 3.1 its night), `&tab=Lines`. A linked
