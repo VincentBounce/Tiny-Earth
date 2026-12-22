@@ -202,7 +202,7 @@ export class View {
     this.ground();
     this.clouds();
     this.tracks = new THREE.Mesh(new THREE.BufferGeometry(), this.paving);
-    this.tracks.receiveShadow = true;   // (casting none: its low sides would shade its own top)
+    this.tracks.receiveShadow = this.tracks.castShadow = true;
     scene.add(this.tracks);
     const copies = (name, max, material = this.solid) => new Copies(scene, name, material, max);
     this.still = { tree: copies('tree', 9000), leaf: copies('leaf', 9000), bush: copies('bush', 6000), rock: copies('rock', 3000), mouth: copies('mouth', 400), house: copies('house', 2600), tower: copies('tower', 1200), spire: copies('spire', 60), lamp: copies('lamp', 6000, this.night), pool: copies('pool', 900, this.night) };
@@ -410,6 +410,9 @@ export class View {
     }
     this.tracks.geometry.dispose();
     this.tracks.geometry = skin.geometry();
+    // (lit as one smooth band: laid on a slope, each of its pieces folds in two facets)
+    const { position, normal } = this.tracks.geometry.attributes;
+    for (let v = 0; v < position.count; v++) normal.setXYZ(v, ...P.fromBufferAttribute(position, v).normalize());
   }
 
   // ============================================================================
