@@ -1,5 +1,5 @@
 // The page: the hands (mouse, fingers, keys), the panels, the clock. The rules are game.js's, the drawing view.js's.
-import { Game, MODE, TRACK, GOALS, LOAN } from './game.js';
+import { Game, MODE, TRACK, GOALS, LOAN, BUILDS, SIGNAL, DEPOT } from './game.js';
 import { LAND, CARGO, INDUSTRY, TOWN_TAKES } from './world.js';
 import { View } from './view.js';
 import { el, tabs, button } from './ui.js';
@@ -22,6 +22,7 @@ function open(seed, size, saved) {
   game = new Game(seed, size, saved);
   if (asked.has('demo')) game.demo();
   game.onPay = (s, sum) => { fare(s.cell, sum); sound(880, 0.05); };
+  game.onNews = (text) => news(text);
   game.onGoal = (goal, bonus) => { news(`🏅 ${goal.name}: ${cash(bonus)}`); sound(660, 0.3); };
   chosen = null; stops = []; from = hover = -1; follow = null;
   body.replaceChildren();   // (another game's buttons, even if they read the same)
@@ -45,25 +46,32 @@ function sound(pitch, long) {
 // PART 2 — TOOLS AND HANDS
 // ============================================================================
 const STOP_TOOLS = Object.fromEntries(Object.entries(MODE).map(([m, d]) => [d.stop, m]));
+// (each its key: a digit, or a letter)
 const TOOLS = [
-  ['Look', '🔎', 'Drag to turn the planet, click a town, an industry or a stop'],
-  ['Rail', '🛤️', 'Drag from cell to cell: the cheapest way, bridges and tunnels included'],
-  ['Road', '🛣️', 'Drag from cell to cell: towns have their own streets to join'],
-  ['Station', '🚉', 'For trains, 2 cells at most from what it serves'],
-  ['Truck stop', '🚚', 'For trucks, 2 cells at most from what it serves'],
-  ['Dock', '⚓', 'For ships, on the sea beside a shore or a rig'],
-  ['Airport', '🛬', 'For planes, passengers and mail'],
-  ['Line', '🔁', 'Click the stops in turn, then create the line'],
-  ['Remove', '🧨', 'Click a stop or a track: nothing is paid back'],
+  ['Look', '🔎', 'Drag to turn the planet, click a town, an industry, a stop or a tower', '1'],
+  ['Rail', '🛤️', 'Drag from cell to cell: the cheapest way, bridges and tunnels included', '2'],
+  ['Road', '🛣️', 'Drag from cell to cell: towns have their own streets to join', '3'],
+  ['Tramway', '🚋', 'Drag from cell to cell: through the towns too, along their streets', 'T'],
+  ['Station', '🚉', 'For trains, 2 cells at most from what it serves', '4'],
+  ['Truck stop', '🚚', 'For trucks, 2 cells at most from what it serves', '5'],
+  ['Tram stop', '🚏', 'For trams, passengers and mail', 'Y'],
+  ['Dock', '⚓', 'For ships, on the sea beside a shore or a rig', '6'],
+  ['Airport', '🛬', 'For planes, passengers and mail', '7'],
+  ['Heliport', '🚁', 'For helicopters, on a mountain too: passengers, mail and goods', 'H'],
+  ['Line', '🔁', 'Click the stops in turn, then create the line', '8'],
+  ['Signal', '🚦', 'Click a rail: it cuts the line in two blocks, a train in each', 'G'],
+  ['Depot', '🔧', 'Click beside a track: what runs past it never breaks down', 'D'],
+  ['Build', '🏙️', 'Raise a tower beside a town: its rent is yours', 'B'],
   ['Raise', '🔼', 'Click: the ground one level up, the sea made land', 'R'],
   ['Lower', '🔽', 'Click: the ground one level down, a shore made sea', 'L'],
   ['Level', '🟰', 'Drag out from a cell: all around it brought to its height', 'E'],
+  ['Remove', '🧨', 'Click what is yours: nothing is paid back', '9'],
 ];
-const toolTabs = tabs($('#tools'), TOOLS.map(([value, icon, title, key], k) => ({ value, label: `${icon}\n${value}`, title: `${title} (${key ?? k + 1})` })), tool, setTool);
+const toolTabs = tabs($('#tools'), TOOLS.map(([value, icon, title, key]) => ({ value, label: `${icon}\n${value}`, title: `${title} (${key})` })), tool, setTool);
 function setTool(t) {
   tool = t; toolTabs.set(t); from = -1; stops = [];
   canvas.classList.toggle('build', t !== 'Look');
-  if (t === 'Line') setTab('Map');
+  if (t === 'Line' || t === 'Build') setTab('Map');
   point();
 }
 const DIGS = { Raise: 1, Lower: -1 };
@@ -72,7 +80,13 @@ const digAt = (cell) => (tool === 'Level' ? game.flatten(from < 0 ? cell : from,
 const track = () => (TRACK[tool.toLowerCase()] ? tool.toLowerCase() : null);
 
 // what the cell under the hand would do: the cells lit, the words beside the hand
-let plan = null;
+let plan = null, raising = Object.keys(BUILDS)[0];   // (raising: the tower Build would raise)
+// Signal, Depot and Build: why not on this cell, the price, the deed
+const WORKS = {
+  Signal: { no: (c) => game.noSignal(c), price: () => SIGNAL, make: (c) => game.addSignal(c) },
+  Depot: { no: (c) => game.noDepot(c), price: () => DEPOT, make: (c) => game.addDepot(c) },
+  Build: { no: (c) => game.noBuild(c), price: () => BUILDS[raising].price, make: (c) => game.addBuild(raising, c) },
+};
 function point(x, y) {
   const lit = [], tip = $('#tip');
   let text = '';
@@ -99,12 +113,16 @@ function point(x, y) {
       for (const c of to.keys()) lit.push([c, no ? 0xe4572e : 0xffffff]);
       if (tool === 'Level') lit.push([from < 0 ? hover : from, 0xffe08a]);
       text = no || (to.size ? cash(price) : from >= 0 && from !== hover ? 'Already level' : '');
+    } else if (WORKS[tool]) {
+      const price = WORKS[tool].price(), why = WORKS[tool].no(hover) || (price > game.money ? `${cash(price)}: not enough money` : '');
+      lit.push([hover, why ? 0xe4572e : 0xffffff]);
+      text = why || (tool === 'Build' ? `${raising}, ${game.townBy(hover).name}\n${cash(price)}` : cash(price));
     } else if (tool === 'Line') {
-      if (s) { lit.push([hover, 0xffffff]); text = s.name; }
+      if (s) { lit.push([hover, s.owner ? 0xe4572e : 0xffffff]); text = s.owner ? `${s.name}: ${game.company(s.owner).name}'s` : s.name; }
     } else if (tool === 'Remove') {
-      const own = s || game.rail[hover] || game.road[hover];
-      lit.push([hover, own ? 0xe4572e : 0xffffff]);
-      if (s) text = `${s.name} and its lines`;
+      const { what, why } = game.spoil(hover);
+      lit.push([hover, what ? 0xe4572e : 0xffffff]);
+      text = why ?? what;
     }
   }
   for (const id of stops) lit.push([game.station(id).cell, 0xffe08a]);
@@ -120,17 +138,19 @@ function act(cell) {
   if (mode) {
     if (game.addStop(mode, cell)) sound(330, 0.08);
   } else if (tool === 'Line') {
-    if (!s) return;
+    if (!s || s.owner) return;
     if (stops.length && game.station(stops[0]).mode !== s.mode) return news(`This line is for ${MODE[game.station(stops[0]).mode].name}s`);
     if (stops.at(-1) !== s.id) stops.push(s.id);
     chosen = null;
   } else if (tool === 'Remove') {
-    if (chosen && (chosen === s || chosen.stops)) chosen = null;
-    game.clear(cell); sound(160, 0.1);
+    if (chosen && (chosen === s || chosen.floors)) chosen = null;
+    if (game.clear(cell)) sound(160, 0.1);
+  } else if (WORKS[tool]) {
+    if (WORKS[tool].make(cell)) sound(tool === 'Build' ? 400 : 330, 0.1);
   } else if (DIGS[tool]) {
     if (game.shape(digAt(cell))) sound(tool === 'Raise' ? 300 : 200, 0.08);
   } else if (tool === 'Look') {
-    chosen = s ?? game.townAt.get(cell) ?? game.industryAt.get(cell) ?? null;
+    chosen = s ?? game.buildAt.get(cell) ?? game.townAt.get(cell) ?? game.industryAt.get(cell) ?? null;
     setTab('Map');
   }
 }
@@ -184,7 +204,7 @@ addEventListener('keydown', (e) => {
   if ($('dialog').open || e.metaKey || e.ctrlKey) return;
   down.add(e.key);
   // (a digit by its place on the keyboard: the same with or without shift, on every layout)
-  const picked = TOOLS.find(([, , , key], k) => (key ? e.key.toUpperCase() === key : e.code === `Digit${k + 1}`));
+  const picked = TOOLS.find(([, , , key]) => e.key.toUpperCase() === key || e.code === `Digit${key}`);
   if (picked) setTool(picked[0]);
   if (e.key === 'Escape') setTool('Look');
   if (e.key === ' ') setSpeed(speed ? 0 : 1);
@@ -202,7 +222,7 @@ const speeds = tabs($('#top'), [[0, '⏸', 'Pause'], [1, '×1', 'Normal speed'],
 function setSpeed(s) { speed = s; speeds.set(s); }
 
 /* ---- 3.2 The side panel ----------------------------------------------------------------------------------------- */
-const sideTabs = tabs($('#side'), [['Map', 'What you clicked on the planet'], ['Lines', 'Your lines, their vehicles and what they earned'], ['Money', 'The accounts and the loan'], ['Goals', 'What to try, each with a bonus']].map(([value, title]) => ({ value, label: value, title })), tab, setTab);
+const sideTabs = tabs($('#side'), [['Map', 'What you clicked on the planet'], ['Lines', 'Your lines, their vehicles and what they earned'], ['Money', 'The accounts and the loan'], ['Goals', 'What to try, each with a bonus'], ['Rivals', 'The other companies, and what each is worth']].map(([value, title]) => ({ value, label: value, title })), tab, setTab);
 let body = el($('#side'), 'div');
 body.id = 'body';
 function setTab(t) { tab = t; sideTabs.set(t); panel(); }
@@ -212,6 +232,11 @@ const named = (c) => `${CARGO[c].icon} ${c}`;
 const go = (cell) => { follow = null; view.goTo(cell, Math.min(view.look.far, 11)); };
 
 function lineCard(p, l) {
+  if (l.owner) {   // (a rival's: seen, never touched)
+    el(p, 'h2', 'dot', `${MODE[l.mode].icon} ${l.name}`).style.borderColor = hex(l.color);
+    row(p, l.stops.map((id) => game.station(id).name).join(' → '), cash(l.earned));
+    return;
+  }
   const { name, price, cap } = MODE[l.mode], fleet = game.fleet(l), lost = fleet.some((v) => v.lost);
   el(p, 'h2', 'dot', `${MODE[l.mode].icon} ${l.name}`).style.borderColor = hex(l.color);
   el(p, 'p', '', l.stops.map((id) => game.station(id).name).join(' → '));
@@ -238,6 +263,17 @@ const PANELS = {
       button(b, 'Clear', 'Pick the stops again', () => { stops = []; point(); panel(); }, stops.length ? '' : 'Nothing picked yet');
       return;
     }
+    if (tool === 'Build') {
+      const { price, max, rent, people, what } = BUILDS[raising];
+      el(p, 'h2', '', 'Raise a tower');
+      tabs(p, Object.entries(BUILDS).map(([value, { icon, short, what }]) => ({ value, label: `${icon}\n${short}`, title: what })), raising, (v) => { raising = v; panel(); });
+      row(p, raising, cash(price));
+      row(p, 'Floors', `${max} at most`);
+      row(p, 'Rent', `${cash(rent)} a floor, more in a town well served`);
+      if (people) row(p, 'People', `${people} with each floor`);
+      el(p, 'p', 'note', `${what}. Click a free cell, 2 at most from a town. It climbs by itself: the more kinds of cargo the town gets, the higher.`);
+      return;
+    }
     if (!chosen) {
       el(p, 'h2', '', 'Your first line');
       for (const t of ['1. Station: one near each of two towns', '2. Rail: drag from one to the other', '3. Line: click both, then create it', 'Then carry wood, grain, ore, coal and oil to those who work them, and what they make to the towns']) el(p, 'p', '', t);
@@ -245,10 +281,18 @@ const PANELS = {
     }
     if (chosen.wait) {   // a stop
       el(p, 'h2', '', `${MODE[chosen.mode].icon} ${chosen.name}`);
+      if (chosen.owner) row(p, 'Owner', game.company(chosen.owner).name);
       row(p, 'Serves', [...chosen.towns.map((t) => t.name), ...chosen.industries.map((d) => d.kind)].join(', ') || 'Nothing');
       row(p, 'Takes', [...chosen.takes].map(named).join('\n') || 'Nothing');
       for (const [c, n] of Object.entries(chosen.wait)) row(p, `${named(c)} waiting`, Math.floor(n));
       for (const l of game.lines.filter((l) => l.stops.includes(chosen.id))) lineCard(p, l);
+    } else if (chosen.floors) {   // a tower
+      const town = game.towns[chosen.town];
+      el(p, 'h2', '', `${BUILDS[chosen.kind].icon} ${chosen.kind}, ${town.name}`);
+      row(p, 'Floors', `${chosen.floors} of ${BUILDS[chosen.kind].max}`);
+      row(p, 'Climbing to', game.height(chosen));
+      row(p, 'Rent', `${cash(game.rent(chosen))} a month`);
+      el(p, 'p', 'note', `${town.name} got ${town.fed ?? 0} kinds of cargo last month: more of them, more floors`);
     } else if (chosen.kind) {
       const { takes, makes } = INDUSTRY[chosen.kind];
       el(p, 'h2', '', chosen.kind);
@@ -265,8 +309,9 @@ const PANELS = {
     button(el(p, 'div', 'btns'), 'Go there', 'The camera over it', () => go(chosen.cell));
   },
   Lines(p) {
-    if (!game.lines.length) el(p, 'p', '', 'No line yet: the Line tool makes one from your stops');
-    for (const l of game.lines) lineCard(p, l);
+    const own = game.lines.filter((l) => !l.owner);
+    if (!own.length) el(p, 'p', '', 'No line yet: the Line tool makes one from your stops');
+    for (const l of own) lineCard(p, l);
   },
   Money(p) {
     for (const [title, book] of [['This month', game.month], ['Last month', game.last]]) {
@@ -283,6 +328,17 @@ const PANELS = {
   Goals(p) {
     GOALS.forEach(({ name, what }, k) => row(p, `${name}\n${what}`, game.goals.includes(k) ? '🏅' : '·'));
     row(p, 'Done', `${game.goals.length} of ${GOALS.length}`);
+  },
+  Rivals(p) {
+    const all = [{ name: 'You', color: 0xf0593e, id: 0, worth: game.worth(null) }, ...(game.rivalry || game.lines.some((l) => l.owner) ? game.rivals.map((r) => ({ ...r, worth: game.worth(r) })) : [])];
+    for (const { name, color, id, worth } of all.sort((a, b) => b.worth - a.worth)) {
+      const lines = game.lines.filter((l) => (l.owner ?? 0) === id);
+      el(p, 'h2', 'dot', name).style.borderColor = hex(color);
+      row(p, 'Worth', cash(worth));
+      row(p, 'Lines, vehicles', `${lines.length}, ${lines.reduce((a, l) => a + game.fleet(l).length, 0)}`);
+    }
+    tabs(p, [{ value: true, label: 'Rivals build', title: 'They open lines and share the cargo' }, { value: false, label: 'Rivals rest', title: 'They keep what they have, and build no more' }], game.rivalry, (v) => { game.rivalry = v; panel(); });
+    el(p, 'p', 'note', 'Tracks are open to all. A cargo is shared between the stops that take it.');
   },
 };
 // written anew when something it says changed, never under a button being pressed
@@ -307,7 +363,7 @@ function menu() {
   tabs(d, [{ value: true, label: 'Day and night', title: 'The sun goes round in two minutes' }, { value: false, label: 'Always day', title: 'The side you see is always lit' }], view.turning, (v) => { view.turning = v; });
   tabs(d, [{ value: true, label: 'Sound on', title: 'A note for each fare and each work' }, { value: false, label: 'Sound off', title: 'No sound' }], loud, (v) => { loud = v; localStorage.setItem(`${SAVE}-sound`, v ? 'On' : 'Off'); });
   tabs(d, [{ value: true, label: 'Rich picture', title: 'Lights glow, every point drawn' }, { value: false, label: 'Light picture', title: 'For a slower machine: no glow, fewer points' }], view.rich, (v) => { view.rich = v; localStorage.setItem(`${SAVE}-picture`, v ? 'Rich' : 'Light'); view.resize(); });
-  el(d, 'p', 'note', 'Turn: a drag with Look, the right button, two fingers or the arrows. Zoom: the wheel or a pinch. Tools: 1 to 9, R, L and E. Space: pause. The game is kept in this browser.');
+  el(d, 'p', 'note', 'Turn: a drag with Look, the right button, two fingers or the arrows. Zoom: the wheel or a pinch. Tools: the key in each one\'s tooltip. Space: pause. The game is kept in this browser.');
   const b = el(d, 'div', 'btns');
   button(b, 'Back to the game', 'Close this menu', () => d.close());
   button(b, 'New planet', 'The game under way is lost', () => {

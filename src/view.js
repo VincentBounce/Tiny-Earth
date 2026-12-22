@@ -6,7 +6,7 @@ import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { LAND, CARGO, INDUSTRY, random } from './world.js';
-import { MODE, CAR, PLACES } from './game.js';
+import { MODE, CAR, PLACES, BUILDS } from './game.js';
 import { MODELS, LIGHTS, solid } from './models.js';
 
 const { lerp, clamp, smoothstep } = THREE.MathUtils;
@@ -21,6 +21,7 @@ const NOISE = `
   float seen(float often, float point) { return 1.0 - smoothstep(0.3, 0.9, point * often); }
   float grain(vec3 p, float often, float point) { return (noise(p * often) - 0.5) * seen(often, point); }`;
 const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
+const RED = new THREE.Color(5, 0.35, 0.3), GREEN = new THREE.Color(0.3, 4, 0.9);
 const LIT = new THREE.Color(3.4, 1.9, 0.7), HEAD = new THREE.Color(5, 4.2, 2.6), BEAM = new THREE.Color(0.55, 0.45, 0.26);   // (brighter than white: they glow)
 const LANE = 0.05;        // (each way keeps to its right: two trains meeting never touch)
 const WALLS = [0xffb3a7, 0xffd97a, 0x9fe0d0, 0xa9cdf8, 0xf7b7dc, 0xfff0c9, 0xc9e88a], ROOFS = [0xff6b4a, 0xffa53d, 0x3fa9d9, 0xe0529c, 0x35b890];   // (a town's paints)
@@ -102,6 +103,7 @@ export class View {
           #include <colorspace_fragment>
         }`,
     });
+    this.plain = new THREE.MeshBasicMaterial();   // (lit by itself, day and night: a signal's lamp)
     this.sea = this.seaMaterial();
     this.cloudy = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 1, transparent: true });
     // the picture, then what is brighter than white glows
@@ -190,7 +192,7 @@ export class View {
   // PART 1 — A NEW PLANET
   // ============================================================================
   open(game) {
-    this.game = game; this.R = game.radius; this.version = -1; this.landVersion = game.landVersion;
+    this.game = game; this.R = game.radius; this.version = -1; this.landVersion = game.landVersion; this.tallVersion = -1;
     const scene = this.scene = new THREE.Scene();
     this.pass.scene = scene;
     this.sun = new THREE.DirectionalLight(0xfff0d0, 3.7);
@@ -209,11 +211,12 @@ export class View {
     scene.add(this.tracks);
     const copies = (name, max, material = this.solid) => new Copies(scene, name, material, Math.ceil(max * Math.max(1, game.cells.length / 4000)));
     this.still = { tree: copies('tree', 9000), leaf: copies('leaf', 9000), bush: copies('bush', 6000), rock: copies('rock', 3000), mouth: copies('mouth', 400), house: copies('house', 2600), tower: copies('tower', 1200), spire: copies('spire', 60), cottage: copies('cottage', 2600), flower: copies('flower', 4000), lamp: copies('lamp', 6000, this.night), pool: copies('pool', 900, this.night) };
-    for (const b of ['shop', 'flats', 'hotel', 'bank', 'townhall', 'cinema', 'watertower', ...Object.values(PLACES), 'lighthouse', 'windmill', 'mast', 'castle']) this.still[b] = copies(b, 300);
+    for (const b of ['shop', 'flats', 'hotel', 'bank', 'townhall', 'cinema', 'watertower', ...Object.values(PLACES), 'lighthouse', 'windmill', 'mast', 'castle', 'signal', 'depot']) this.still[b] = copies(b, 300);
     for (const m of Object.keys(MODE)) this.still[`${m}_stop`] = copies(`${m}_stop`, 200);
     for (const k of Object.keys(INDUSTRY)) this.still[k] = copies(k, 12);
-    this.moving = { loco: copies('loco', 400), wagon: copies('wagon', 1600), coach: copies('coach', 1600), puff: copies('puff', 1500), truck: copies('truck', 600), ship: copies('ship', 300), plane: copies('plane', 200), head: copies('lamp', 1500, this.night), beam: copies('beam', 1500, this.night) };
+    this.moving = { loco: copies('loco', 400), wagon: copies('wagon', 1600), coach: copies('coach', 1600), puff: copies('puff', 1500), truck: copies('truck', 600), tram: copies('tram', 800), heli: copies('heli', 200), rotor: copies('rotor', 200), light: copies('lamp', 2500, this.plain), ship: copies('ship', 300), plane: copies('plane', 200), head: copies('lamp', 1500, this.night), beam: copies('beam', 1500, this.night) };
     this.puffs = [];
+    this.tall = { plinth: copies('plinth', 200), crane: copies('crane', 200), lamp: copies('lamp', 3000, this.night), ...Object.fromEntries(Object.keys(BUILDS).flatMap((k) => [[k, copies(k, 1500)], [`${k} top`, copies(`${k} top`, 100)]])) };
     // the cells pointed at, laid over the ground
     this.marks = new THREE.Mesh(new THREE.BufferGeometry(), new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, depthWrite: false }));
     this.marks.frustumCulled = false;
@@ -378,7 +381,7 @@ export class View {
 
   drawTracks() {
     const { game } = this, skin = new Skin(), tint = (c) => new THREE.Color(c);
-    const BED = tint(0xa08d70), STEEL = tint(0x59606b), ROAD = tint(0x5a5f69), LINE = tint(0xf2e9cf), WALL = tint(0x9d9280);
+    const BED = tint(0xa08d70), STEEL = tint(0x59606b), ROAD = tint(0x5a5f69), LINE = tint(0xf2e9cf), WALL = tint(0x9d9280), LAWN = tint(0x74c04a), SHINE = tint(0xc3ccd6);
     // a band of a way through a cell, from x to y across, lifted off the ground, with walls down its sides
     const band = (color, [cell, a, b], x, y, lift, wall = 0) => {
       let before;
@@ -392,7 +395,7 @@ export class View {
         before = now;
       }
     };
-    for (const track of ['road', 'rail']) {
+    for (const track of ['road', 'rail', 'tramway']) {
       game[track].forEach((mask, cell) => {
         if (!mask) return;
         const { nb } = game.cells[cell], arms = nb.map((_, k) => k).filter((k) => mask >> k & 1);
@@ -402,8 +405,10 @@ export class View {
         for (const [a, b] of game.land[cell] === 'mountain' ? [] : ways) {
           const way = [cell, a, b];
           if (track === 'road') { band(ROAD, way, -0.1, 0.1, 0.026, 0.08); band(LINE, way, -0.005, 0.005, 0.031); continue; }
-          band(BED, way, -0.1, 0.1, 0.022, 0.08);
-          for (const x of [-LANE, LANE]) for (const r of [-0.02, 0.02]) band(STEEL, way, x + r - 0.005, x + r + 0.005, 0.03);
+          // (a tramway on a street: its rails alone, in the road; elsewhere, on a lawn)
+          const street = track === 'tramway' && game.road[cell];
+          if (!street) band(track === 'rail' ? BED : LAWN, way, -0.1, 0.1, 0.022, 0.08);
+          for (const x of [-LANE, LANE]) for (const r of [-0.02, 0.02]) band(street ? SHINE : STEEL, way, x + r - 0.005, x + r + 0.005, street ? 0.034 : 0.03);
         }
         // a bridge's pier under its edge
         if (game.land[cell] === 'sea') for (const k of arms) {
@@ -440,7 +445,7 @@ export class View {
       }
       if (town) {
         still.pool.add(stand(heart.clone().setLength(heart.length() + 0.035), center.clone().sub(corners[0]), S.set(1.1, 1, 1.1)), 0x6a3f14);
-        const rank = town.cells.indexOf(i), near = 1 - rank / 19, busy = Math.min(1, town.pop / 5000), arms = cells[i].nb.filter((_, k) => (game.road[i] | game.rail[i]) >> k & 1).length;
+        const rank = town.cells.indexOf(i), near = 1 - rank / 19, busy = Math.min(1, town.pop / 5000), arms = cells[i].nb.filter((_, k) => (game.road[i] | game.tramway[i]) >> k & 1).length;
         if (PLACES[rank] && arms < 2) return still[PLACES[rank]].add(stand(heart, corners[0].clone().sub(center)));
         corners.forEach((_, k) => {
           const [a, b] = dice[k], at = corner(k, 0.6), face = heart.clone().sub(at), own = rank ? undefined : ['spire', , 'townhall', town.pop > 700 && 'bank'][k];
@@ -457,9 +462,15 @@ export class View {
         });
         return;
       }
+      if (game.buildAt.has(i)) return;   // (a tower: drawn apart, it grows)
+      if (game.depotAt.has(i)) {
+        const door = cells[i].nb.findIndex((j) => game.tracked(j).length);
+        return still.depot.add(stand(heart, this.edge(i, Math.max(0, door)).sub(heart)));
+      }
+      if (game.signals.has(i)) this.arms(i, 'rail').forEach((k) => still.signal.add(stand(corner(k, 0.62), this.edge(i, k).sub(heart))));
       if (this.fields.has(i)) return;
       // a tunnel's mouths, looking out of the mountain
-      if (land[i] === 'mountain') cells[i].nb.forEach((j, k) => { if ((game.rail[i] | game.road[i]) >> k & 1 && land[j] !== 'mountain') { const e = this.edge(i, k); still.mouth.add(stand(e, this.heart(j).sub(e))); } });
+      if (land[i] === 'mountain') cells[i].nb.forEach((j, k) => { if ((game.rail[i] | game.road[i] | game.tramway[i]) >> k & 1 && land[j] !== 'mountain') { const e = this.edge(i, k); still.mouth.add(stand(e, this.heart(j).sub(e))); } });
       const trees = { forest: 0.85, plain: 0.07, hill: 0.12, snow: 0.2, mountain: ground[i] < 0.85 ? 0.22 : 0 }[land[i]] ?? 0;
       corners.forEach((_, k) => {
         const [a, b] = dice[k], big = 0.75 + b * 0.6;
@@ -478,6 +489,31 @@ export class View {
   // ============================================================================
   // PART 4 — WHAT MOVES: every frame
   // ============================================================================
+  arms(cell, track) { return this.game.cells[cell].nb.map((_, k) => k).filter((k) => this.game[track][cell] >> k & 1); }
+  // the towers, floor on floor, each its way of rising; a crane on one still climbing
+  drawTall() {
+    const { game, tall } = this, FLOOR = 0.038;
+    for (const c of Object.values(tall)) c.begin();
+    for (const b of game.buildAt.values()) {
+      const foot = this.heart(b.cell, 0.04), { center, corners } = game.cells[b.cell], ahead = corners[0].clone().sub(center), top = BUILDS[b.kind].max;
+      // (its turn and its width at a floor)
+      const turn = (n) => (b.kind === 'Sky homes' ? n * 0.09 : 0), wide = (n) => ({ 'Office tower': n < top * 0.45 ? 1 : n < top * 0.75 ? 0.8 : 0.58, 'Garden tower': 1 - 0.09 * Math.floor(n / 5), 'Twin spires': 1, 'Sky needle': 1 + 0.5 * (1 - n / top) ** 2 })[b.kind] ?? 1;
+      const at = (n) => stand(foot.clone().setLength(foot.length() + n * FLOOR), ahead.clone().applyAxisAngle(center, turn(n)), S.set(wide(n), 1, wide(n)));
+      tall.plinth.add(stand(this.heart(b.cell), ahead));
+      for (let n = 0; n < b.floors; n++) {
+        tall[b.kind].add(at(n));
+        if (n % 2 && b.kind !== 'Sky needle') {
+          const w = wide(n), [x, z] = { 'Grand hotel': [0.3, 0.172], 'Sky homes': [0.15, 0.15], 'Garden tower': [0.228, 0.228], 'Twin spires': [0.146, 0.05] }[b.kind] ?? [0.256, 0.256];
+          const lit = stand(foot.clone().setLength(foot.length() + (n + 0.45) * FLOOR), ahead.clone().applyAxisAngle(center, turn(n)), S.set(x * w, 0.012, z * w)).clone();
+          // (two spires: a lamp in each)
+          for (const side of b.kind === 'Twin spires' ? [-0.1, 0.1] : [0]) tall.lamp.add(lit.clone().multiply(new THREE.Matrix4().makeTranslation(side / x, 0, 0)), LIT);
+        }
+      }
+      tall[`${b.kind} top`].add(at(b.floors));
+      if (game.height(b) > b.floors) tall.crane.add(at(b.floors));
+    }
+    for (const c of Object.values(tall)) c.end();
+  }
   drawVehicles(dt) {
     const { game, moving } = this;
     for (const c of Object.values(moving)) c.begin();
@@ -493,19 +529,25 @@ export class View {
     for (const d of game.industries) {
       if (this.now.far < 25 && CHIMNEY[d.kind]) smoke(this.heart(d.cell, 0.36), CHIMNEY[d.kind], 0.11, 0.22, 2.5);
     }
+    // each signal's lamps, one for each way out of its cell: red while a train holds it
+    for (const cell of game.signals) for (const k of this.arms(cell, 'rail')) {
+      const { center, corners, nb } = game.cells[cell], at = center.clone().lerp(corners[k], 0.62).normalize().multiplyScalar(this.R + lerp(game.ground[cell], game.tops[cell][k], 0.62) + 0.14);
+      moving.light.add(stand(at, this.edge(cell, k).sub(this.heart(cell)), S.set(0.034, 0.024, 0.024)), game.busy.has(game.stretch(cell, nb[k], true)) ? RED : GREEN);
+    }
     this.places = new Map();   // (each vehicle's point: what the camera follows)
     for (const v of game.vehicles) {
       const line = game.line(v.line), { mode, color } = line, station = game.station(line.stops[v.at]);
       this.places.set(v.id, game.cells[station.cell].center);
       if (!v.path) continue;   // (at its stop: inside it)
       const last = v.path.length - 1;
-      if (mode === 'plane') {
+      if (MODE[mode].air) {
         const [a, b] = v.path.map((c) => game.cells[c].center), t = v.s, wide = a.angleTo(b);
         const on = (u) => a.clone().multiplyScalar(Math.sin((1 - u) * wide)).addScaledVector(b, Math.sin(u * wide)).normalize()
-          .multiplyScalar(this.R + 0.05 + lerp(...v.path.map((c) => game.ground[c]), u) + 1.6 * smoothstep(Math.min(u, 1 - u) * wide * this.R, 0, 4));
+          .multiplyScalar(this.R + 0.05 + lerp(...v.path.map((c) => game.ground[c]), u) + (mode === 'plane' ? 1.6 : 1.2) * smoothstep(Math.min(u, 1 - u) * wide * this.R, 0, mode === 'plane' ? 4 : 1.5));
         const at = on(t), along = on(Math.min(1, t + 0.01)).sub(on(Math.max(0, t - 0.01)));
-        moving.plane.add(stand(at, along), color); beam(at, along, 0.18);
-        smoke(at.clone().addScaledVector(along.clone().normalize(), -0.18), 0xffffff, 0.045, 0, 22);
+        moving[mode].add(stand(at, along), color); beam(at, along, mode === 'plane' ? 0.18 : 0.09);
+        if (mode === 'plane') smoke(at.clone().addScaledVector(along.clone().normalize(), -0.18), 0xffffff, 0.045, 0, 22);
+        else moving.rotor.add(stand(at.clone().setLength(at.length() + 0.105), along.clone().applyAxisAngle(at.clone().normalize(), this.time.value * 21)));
         this.places.set(v.id, at);
         continue;
       }
@@ -516,12 +558,14 @@ export class View {
         const { at, along } = this.along(v.path, s, ship ? 0.09 : LANE, ship ? 0.004 : undefined);
         at.setLength(at.length() + (ship ? 0 : 0.03));
         const place = stand(at, along, undefined, true);
-        if (k) {
+        if (k && mode === 'tram') moving.tram.add(place, color);
+        else if (k) {
           const what = cargo[(k - 1) % cargo.length];
           if (!what || what === 'Passengers') moving.coach.add(place, color); else moving.wagon.add(place, CARGO[what].color);
         } else {
           const from = (x, y, z) => V(x, y, z).applyMatrix4(place);
-          if (mode === 'train') smoke(from(0, 0.11, 0.045), 0xf4f1ea, 0.06, 0.2);
+          if (v.broken > 0) smoke(from(0, 0.08, 0), 0x3b3b44, 0.09, 0.3, 16);
+          else if (mode === 'train') smoke(from(0, 0.11, 0.045), 0xf4f1ea, 0.06, 0.2);
           if (mode === 'ship') { smoke(from(0, 0.15, -0.08), 0xd8d6d2, 0.05, 0.15, 4); smoke(from((Math.random() - 0.5) * 0.09, -0.005, -0.12), 0xffffff, 0.05, 0, 16); } moving[mode === 'train' ? 'loco' : mode].add(place, color); beam(at.clone().setLength(at.length() + 0.03), along, mode === 'ship' ? 0.17 : 0.075); this.places.set(v.id, at); }
       }
     }
@@ -599,8 +643,9 @@ export class View {
   }
   // dt: the eye's time; played: the game's (none when paused)
   frame(dt, played) {
-    if (this.landVersion !== this.game.landVersion) { this.landVersion = this.game.landVersion; this.ground(); }
+    if (this.landVersion !== this.game.landVersion) { this.landVersion = this.game.landVersion; this.ground(); this.tallVersion = -1; }
     if (this.version !== this.game.version) { this.version = this.game.version; this.drawTracks(); this.drawStill(); }
+    if (this.tallVersion !== this.game.tallVersion) { this.tallVersion = this.game.tallVersion; this.drawTall(); }
     this.drawVehicles(played);
     this.time.value += dt;
     this.cloudMesh.rotation.y += dt * 0.006;

@@ -16,8 +16,8 @@
   #top { position: fixed; left: 10px; top: 10px; display: flex; align-items: center; gap: 12px; }
   #top b { font-size: 17px; font-variant-numeric: tabular-nums; }
   #tools { position: fixed; left: 50%; bottom: max(10px, env(safe-area-inset-bottom)); transform: translateX(-50%); max-width: calc(100vw - 20px); }
-  #tools .tab { min-width: 64px; white-space: pre-line; }
-  #side { position: fixed; right: 10px; top: 10px; width: 300px; max-height: calc(100dvh - 110px); overflow: auto; }
+  #tools .tab { min-width: 54px; padding: 6px 4px; font-size: 12px; white-space: pre-line; }
+  #side { position: fixed; right: 10px; top: 10px; width: 340px; max-height: calc(100dvh - 110px); overflow: auto; }
   #body { padding: 8px 4px 0; display: grid; gap: 8px; }
   #body h2, dialog h2 { margin: 0; font-size: 17px; }
   #body p, dialog p { margin: 0; }
@@ -26,12 +26,14 @@
   .tab, .btn { font: 600 13px/1.25 system-ui, sans-serif; color: inherit; border: 0; border-radius: 9px; padding: 7px 10px; cursor: pointer; touch-action: manipulation; transition: background 0.15s, transform 0.1s; }
   @media (hover: hover) { :is(.tab, .btn):not(:disabled, .on):hover { background: #2d31422e; } }
   :is(.tab, .btn):not(:disabled):active { transform: scale(0.96); }
-  .tab { background: none; flex: 1; }
+  .tab { background: none; flex: 1; white-space: pre-line; }
+  #body .tab { padding: 7px 2px; font-size: 12px; }
   .tab.on { background: var(--accent); color: #fff; box-shadow: 0 2px 7px #f0593e66, inset 0 1px #ffffff50; }
   .btn { background: #2d314222; }
   .btn:disabled { opacity: 0.45; cursor: default; }
   .btns { display: flex; flex-wrap: wrap; gap: 6px; }
   .row { display: flex; justify-content: space-between; gap: 10px; border-bottom: 1px solid var(--soft); padding: 3px 0; }
+  .row span { white-space: pre-line; }
   .row span:last-child { text-align: right; font-variant-numeric: tabular-nums; }
   .note { opacity: 0.7; font-size: 13px; }
   .dot { border-left: 5px solid; padding-left: 7px; }
