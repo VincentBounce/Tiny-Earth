@@ -14,6 +14,8 @@ Bomb Earth), `src/world.js` (terrain, towns, industries, all from the seed), `sr
 - `Game.who`: the company at work (null: you). `Game.as(rival, work)` runs the same rules with its purse; `owner` on a stop or
   a line: a rival's number, nothing for yours.
 - Towers (`BUILDS`) are drawn apart (`drawTall`, `tallVersion`): they grow without the map being drawn again.
+- What is built stands on a slab cut from its own cell (`drawSlabs`): laid on the relief where tracks enter, a level terrace
+  elsewhere (`terraced`, `floor`). No square base in a model.
 - Textures are made in the shaders (`earthMaterial`, `grained`), from noise in space: no picture, no seam.
 - Houses and trees stand at a cell's corners, tracks leave by its edges: they never meet.
 - A cell is 0.6 wide on every size: the planet's radius is size / 2.

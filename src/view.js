@@ -207,8 +207,8 @@ export class View {
     this.ground();
     this.clouds();
     this.tracks = new THREE.Mesh(new THREE.BufferGeometry(), this.paving);
-    this.tracks.receiveShadow = this.tracks.castShadow = true;
-    scene.add(this.tracks);
+    this.slabs = new THREE.Mesh(new THREE.BufferGeometry(), this.paving);
+    for (const m of [this.tracks, this.slabs]) { m.receiveShadow = m.castShadow = true; scene.add(m); }
     const copies = (name, max, material = this.solid) => new Copies(scene, name, material, Math.ceil(max * Math.max(1, game.cells.length / 4000)));
     this.still = { tree: copies('tree', 9000), leaf: copies('leaf', 9000), bush: copies('bush', 6000), rock: copies('rock', 3000), mouth: copies('mouth', 400), house: copies('house', 2600), tower: copies('tower', 1200), spire: copies('spire', 60), cottage: copies('cottage', 2600), flower: copies('flower', 4000), lamp: copies('lamp', 6000, this.night), pool: copies('pool', 900, this.night) };
     for (const b of ['shop', 'flats', 'hotel', 'bank', 'townhall', 'cinema', 'watertower', ...Object.values(PLACES), 'lighthouse', 'windmill', 'mast', 'castle', 'signal', 'depot']) this.still[b] = copies(b, 300);
@@ -216,7 +216,7 @@ export class View {
     for (const k of Object.keys(INDUSTRY)) this.still[k] = copies(k, 12);
     this.moving = { loco: copies('loco', 400), wagon: copies('wagon', 1600), coach: copies('coach', 1600), puff: copies('puff', 1500), truck: copies('truck', 600), tram: copies('tram', 800), heli: copies('heli', 200), rotor: copies('rotor', 200), light: copies('lamp', 2500, this.plain), ship: copies('ship', 300), plane: copies('plane', 200), head: copies('lamp', 1500, this.night), beam: copies('beam', 1500, this.night) };
     this.puffs = [];
-    this.tall = { plinth: copies('plinth', 200), crane: copies('crane', 200), lamp: copies('lamp', 3000, this.night), ...Object.fromEntries(Object.keys(BUILDS).flatMap((k) => [[k, copies(k, 1500)], [`${k} top`, copies(`${k} top`, 100)]])) };
+    this.tall = { crane: copies('crane', 200), lamp: copies('lamp', 3000, this.night), ...Object.fromEntries(Object.keys(BUILDS).flatMap((k) => [[k, copies(k, 1500)], [`${k} top`, copies(`${k} top`, 100)]])) };
     // the cells pointed at, laid over the ground
     this.marks = new THREE.Mesh(new THREE.BufferGeometry(), new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, depthWrite: false }));
     this.marks.frustumCulled = false;
@@ -428,6 +428,38 @@ export class View {
   // PART 3 — WHAT STANDS: laid again when the map changes
   // ============================================================================
   // (houses and trees stand toward a cell's corners, tracks leave by its edges: they never meet)
+  // a cell with a terrace: a tower, a depot, a place to land; no track enters it
+  terraced(cell) { const { game } = this; return game.buildAt.has(cell) || game.depotAt.has(cell) || !!MODE[game.stationAt.get(cell)?.mode]?.air; }
+  // where what is built on a cell stands: its heart, or its terrace, level with the cell's highest corner
+  floor(cell) {
+    const { ground, tops } = this.game;
+    return this.heart(cell, this.terraced(cell) ? Math.max(0, ...tops[cell].map((h) => h - ground[cell])) + 0.04 : 0);
+  }
+  // under each thing built, a slab cut from its own cell, a kerb round it: the grid is seen
+  drawSlabs() {
+    const { game } = this, { cells, land, tops, ground } = game, skin = new Skin(), tint = (c) => new THREE.Color(c);
+    const KERB = tint(0xfff3da), WALL = tint(0x9d9280), PAVED = tint(0xc4beb4), YARD = tint(0xd9bd8b), LAWN = tint(0x8fd860);
+    const slab = (cell, color) => {
+      if (land[cell] === 'sea') return;
+      const { center, corners } = cells[cell], high = this.terraced(cell), heart = this.floor(cell), top = heart.length();
+      const at = (k, r, lift) => center.clone().lerp(corners[k % corners.length], r).normalize().multiplyScalar(this.R + lerp(ground[cell], tops[cell][k % corners.length], r) + lift);
+      const on = (k, r) => (high ? at(k, r, 0).setLength(top) : at(k, r, 0.014));
+      if (!high) heart.setLength(top + 0.014);
+      corners.forEach((_, k) => {
+        skin.tri(color, heart, on(k, 0.82), on(k + 1, 0.82));
+        skin.quad(KERB, on(k, 0.82), on(k, 0.9), on(k + 1, 0.9), on(k + 1, 0.82));
+        skin.quad(WALL, on(k, 0.9), at(k, 0.9, -0.05), at(k + 1, 0.9, -0.05), on(k + 1, 0.9));
+      });
+    };
+    for (const cell of [...game.stationAt.keys(), ...game.buildAt.keys(), ...game.depotAt.keys()]) slab(cell, PAVED);
+    for (const { cell, kind } of game.industries) slab(cell, ['Logging camp', 'Sawmill', 'Farm', 'Mill', 'Ore mine', 'Quarry'].includes(kind) ? YARD : PAVED);
+    for (const t of game.towns) for (const [rank, kind] of Object.entries(PLACES)) if (t.cells[rank] !== undefined && this.isPlace(t, t.cells[rank])) slab(t.cells[rank], kind === 'park' ? LAWN : PAVED);
+    this.slabs.geometry.dispose();
+    this.slabs.geometry = skin.geometry();
+  }
+  // a town's cell held by one of its great places: no street goes through it
+  isPlace(town, cell) { const { nb } = this.game.cells[cell]; return !!PLACES[town.cells.indexOf(cell)] && nb.filter((_, k) => (this.game.road[cell] | this.game.tramway[cell]) >> k & 1).length < 2; }
+
   drawStill() {
     const { game, still } = this, { cells, land, tops, ground } = game, rnd = random(3);
     for (const c of Object.values(still)) c.begin();
@@ -441,12 +473,12 @@ export class View {
         // (a dock looks away from its shore)
         const shore = stop.mode === 'ship' ? cells[i].nb.findIndex((j) => land[j] !== 'sea' || game.industryAt.has(j)) : -1;
         const way = arm >= 0 ? this.edge(i, arm) : shore >= 0 ? heart.clone().multiplyScalar(2).sub(this.edge(i, shore)) : corners[0];
-        return still[`${stop.mode}_stop`].add(stand(heart, way.clone().sub(heart)));
+        return still[`${stop.mode}_stop`].add(stand(this.floor(i), way.clone().sub(heart)));
       }
       if (town) {
         still.pool.add(stand(heart.clone().setLength(heart.length() + 0.035), center.clone().sub(corners[0]), S.set(1.1, 1, 1.1)), 0x6a3f14);
-        const rank = town.cells.indexOf(i), near = 1 - rank / 19, busy = Math.min(1, town.pop / 5000), arms = cells[i].nb.filter((_, k) => (game.road[i] | game.tramway[i]) >> k & 1).length;
-        if (PLACES[rank] && arms < 2) return still[PLACES[rank]].add(stand(heart, corners[0].clone().sub(center)));
+        const rank = town.cells.indexOf(i), near = 1 - rank / 19, busy = Math.min(1, town.pop / 5000);
+        if (this.isPlace(town, i)) return still[PLACES[rank]].add(stand(heart, corners[0].clone().sub(center)));
         corners.forEach((_, k) => {
           const [a, b] = dice[k], at = corner(k, 0.6), face = heart.clone().sub(at), own = rank ? undefined : ['spire', , 'townhall', town.pop > 700 && 'bank'][k];
           if (own) return still[own].add(stand(at, face), 0x4f8fd0);
@@ -465,7 +497,7 @@ export class View {
       if (game.buildAt.has(i)) return;   // (a tower: drawn apart, it grows)
       if (game.depotAt.has(i)) {
         const door = cells[i].nb.findIndex((j) => game.tracked(j).length);
-        return still.depot.add(stand(heart, this.edge(i, Math.max(0, door)).sub(heart)));
+        return still.depot.add(stand(this.floor(i), this.edge(i, Math.max(0, door)).sub(heart)));
       }
       if (game.signals.has(i)) this.arms(i, 'rail').forEach((k) => still.signal.add(stand(corner(k, 0.62), this.edge(i, k).sub(heart))));
       if (this.fields.has(i)) return;
@@ -495,11 +527,10 @@ export class View {
     const { game, tall } = this, FLOOR = 0.038;
     for (const c of Object.values(tall)) c.begin();
     for (const b of game.buildAt.values()) {
-      const foot = this.heart(b.cell, 0.04), { center, corners } = game.cells[b.cell], ahead = corners[0].clone().sub(center), top = BUILDS[b.kind].max;
+      const foot = this.floor(b.cell), { center, corners } = game.cells[b.cell], ahead = corners[0].clone().sub(center), top = BUILDS[b.kind].max;
       // (its turn and its width at a floor)
       const turn = (n) => (b.kind === 'Sky homes' ? n * 0.09 : 0), wide = (n) => ({ 'Office tower': n < top * 0.45 ? 1 : n < top * 0.75 ? 0.8 : 0.58, 'Garden tower': 1 - 0.09 * Math.floor(n / 5), 'Twin spires': 1, 'Sky needle': 1 + 0.5 * (1 - n / top) ** 2 })[b.kind] ?? 1;
       const at = (n) => stand(foot.clone().setLength(foot.length() + n * FLOOR), ahead.clone().applyAxisAngle(center, turn(n)), S.set(wide(n), 1, wide(n)));
-      tall.plinth.add(stand(this.heart(b.cell), ahead));
       for (let n = 0; n < b.floors; n++) {
         tall[b.kind].add(at(n));
         if (n % 2 && b.kind !== 'Sky needle') {
@@ -543,7 +574,7 @@ export class View {
       if (MODE[mode].air) {
         const [a, b] = v.path.map((c) => game.cells[c].center), t = v.s, wide = a.angleTo(b);
         const on = (u) => a.clone().multiplyScalar(Math.sin((1 - u) * wide)).addScaledVector(b, Math.sin(u * wide)).normalize()
-          .multiplyScalar(this.R + 0.05 + lerp(...v.path.map((c) => game.ground[c]), u) + (mode === 'plane' ? 1.6 : 1.2) * smoothstep(Math.min(u, 1 - u) * wide * this.R, 0, mode === 'plane' ? 4 : 1.5));
+          .multiplyScalar(this.R + 0.05 + lerp(...v.path.map((c) => this.floor(c).length() - this.R), u) + (mode === 'plane' ? 1.6 : 1.2) * smoothstep(Math.min(u, 1 - u) * wide * this.R, 0, mode === 'plane' ? 4 : 1.5));
         const at = on(t), along = on(Math.min(1, t + 0.01)).sub(on(Math.max(0, t - 0.01)));
         moving[mode].add(stand(at, along), color); beam(at, along, mode === 'plane' ? 0.18 : 0.09);
         if (mode === 'plane') smoke(at.clone().addScaledVector(along.clone().normalize(), -0.18), 0xffffff, 0.045, 0, 22);
@@ -582,8 +613,8 @@ export class View {
   mark(list) {
     const color = new THREE.Color(), skin = new Skin(), { cells, tops } = this.game;
     for (const [cell, c] of list) {
-      const { corners } = cells[cell], on = (k) => corners[k].clone().lerp(cells[cell].center, 0.08).setLength(this.R + tops[cell][k] * (this.game.land[cell] === 'sea' ? 0 : 1) + 0.035);
-      corners.forEach((_, k) => skin.tri(color.set(c), this.heart(cell, 0.035), on(k), on((k + 1) % corners.length)));
+      const { corners } = cells[cell], top = this.floor(cell).length() + 0.035, on = (k) => corners[k].clone().lerp(cells[cell].center, 0.08).setLength(this.terraced(cell) ? top : this.R + tops[cell][k] * (this.game.land[cell] === 'sea' ? 0 : 1) + 0.035);
+      corners.forEach((_, k) => skin.tri(color.set(c), this.heart(cell).setLength(top), on(k), on((k + 1) % corners.length)));
     }
     this.marks.geometry.dispose();
     this.marks.geometry = skin.geometry();
@@ -644,7 +675,7 @@ export class View {
   // dt: the eye's time; played: the game's (none when paused)
   frame(dt, played) {
     if (this.landVersion !== this.game.landVersion) { this.landVersion = this.game.landVersion; this.ground(); this.tallVersion = -1; }
-    if (this.version !== this.game.version) { this.version = this.game.version; this.drawTracks(); this.drawStill(); }
+    if (this.version !== this.game.version) { this.version = this.game.version; this.drawTracks(); this.drawSlabs(); this.drawStill(); }
     if (this.tallVersion !== this.game.tallVersion) { this.tallVersion = this.game.tallVersion; this.drawTall(); }
     this.drawVehicles(played);
     this.time.value += dt;
