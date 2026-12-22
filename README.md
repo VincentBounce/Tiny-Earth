@@ -1,0 +1,14 @@
+# Tiny Lines
+
+Join the towns and industries of a small round planet by rail, road, sea and air. An original transport game in the
+browser (three.js, no build).
+
+[Local game](http://localhost:8370/) · [A network at work](http://localhost:8370/?seed=7&demo)
+
+- **A line**: a stop near each end (2 cells at most), a track between them, then the Line tool: click the stops, create.
+- **Trains** and **trucks** need Rail and Road (bridges over the sea, tunnels through mountains, at their price);
+  **ships** a Dock at each end; **planes** an Airport, passengers only.
+- **Chains**: Wood → Planks, Grain → Food, Ore + Coal → Steel, Oil → Fuel, then to the towns.
+- A fare pays for the distance, less when late. A town grows with each kind of cargo it gets in the month.
+- 8 goals, each with a bonus. No rival and no bankruptcy: money only limits what you build.
+- Turn: a drag with Look, the right button, two fingers or the arrows. Zoom: the wheel or a pinch. Tools: 1 to 9. Space: pause.
