@@ -15,7 +15,7 @@ export function random(seed) {
 // terrain: its ground's height, its price (times a plain's), its colour. A cell is 0.6 wide, on every size of planet
 export const LAND = {
   sea: { name: 'Sea', h: 0, cost: 4, color: 0x3f9fc4 },
-  sand: { name: 'Shore', h: 0.06, cost: 1, color: 0xecd9a0 },
+  sand: { name: 'Shore', h: 0.08, cost: 1, color: 0xecd9a0 },
   plain: { name: 'Plain', h: 0.08, cost: 1, color: 0xa3c871 },
   forest: { name: 'Forest', h: 0.08, cost: 1.3, color: 0x7fae5e },
   hill: { name: 'Hills', h: 0.16, cost: 2, color: 0xb9b26b },

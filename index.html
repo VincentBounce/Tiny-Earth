@@ -6,13 +6,13 @@
 <title>Tiny Lines</title>
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><circle cx='16' cy='16' r='14' fill='%233f9fc4'/><path d='M4 20Q16 8 28 14' stroke='%23e4572e' stroke-width='5' fill='none'/></svg>">
 <style>
-  :root { --paper: #fbf5e6; --ink: #2d3142; --soft: #2d314214; --accent: #1f7a8c; }
-  html, body { margin: 0; height: 100%; overflow: hidden; background: #141b33; color: var(--ink); font: 14px/1.4 system-ui, sans-serif; -webkit-user-select: none; user-select: none; }
+  :root { --paper: #fbf5e6; --ink: #2d3142; --soft: #2d314212; --accent: linear-gradient(#2a9bb0, #1a6b80); }
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #0b1026; color: var(--ink); font: 14px/1.4 system-ui, sans-serif; -webkit-user-select: none; user-select: none; }
   canvas { position: fixed; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; cursor: grab; }
   canvas.build { cursor: crosshair; }
   [hidden] { display: none !important; }
   /* the frames laid over the planet */
-  .card { background: var(--paper); border-radius: 12px; box-shadow: 0 4px 18px #0006; padding: 8px; box-sizing: border-box; }
+  .card { background: linear-gradient(#fffaf0f2, #f7eedcec); backdrop-filter: blur(14px) saturate(1.4); border: 1px solid #ffffffb0; border-radius: 16px; box-shadow: 0 10px 34px #04081c80, inset 0 1px #fff; padding: 8px; box-sizing: border-box; }
   #top { position: fixed; left: 10px; top: 10px; display: flex; align-items: center; gap: 12px; }
   #top b { font-size: 17px; font-variant-numeric: tabular-nums; }
   #tools { position: fixed; left: 50%; bottom: max(10px, env(safe-area-inset-bottom)); transform: translateX(-50%); max-width: calc(100vw - 20px); }
@@ -22,10 +22,12 @@
   #body h2, dialog h2 { margin: 0; font-size: 17px; }
   #body p, dialog p { margin: 0; }
   /* the components (src/ui.js) */
-  .tabs { display: flex; background: var(--soft); border-radius: 9px; padding: 3px; overflow-x: auto; }
-  .tab, .btn { font: 600 13px/1.25 system-ui, sans-serif; color: inherit; border: 0; border-radius: 7px; padding: 7px 10px; cursor: pointer; touch-action: manipulation; }
+  .tabs { display: flex; background: var(--soft); border-radius: 11px; padding: 3px; overflow-x: auto; }
+  .tab, .btn { font: 600 13px/1.25 system-ui, sans-serif; color: inherit; border: 0; border-radius: 9px; padding: 7px 10px; cursor: pointer; touch-action: manipulation; transition: background 0.15s, transform 0.1s; }
+  @media (hover: hover) { :is(.tab, .btn):not(:disabled, .on):hover { background: #2d31422e; } }
+  :is(.tab, .btn):not(:disabled):active { transform: scale(0.96); }
   .tab { background: none; flex: 1; }
-  .tab.on { background: var(--accent); color: #fff; }
+  .tab.on { background: var(--accent); color: #fff; box-shadow: 0 2px 7px #1a6b8066, inset 0 1px #ffffff50; }
   .btn { background: #2d314222; }
   .btn:disabled { opacity: 0.45; cursor: default; }
   .btns { display: flex; flex-wrap: wrap; gap: 6px; }
@@ -36,14 +38,14 @@
   /* what floats over the planet: names, prices, fares */
   #names { position: fixed; inset: 0; pointer-events: none; overflow: hidden; }
   #names > * { position: absolute; left: 0; top: 0; white-space: pre; font-weight: 600; font-size: 12px; }
-  .town { background: #fbf5e6e6; border-radius: 6px; padding: 1px 6px; }
+  .town { background: #fffaf0e8; border-radius: 9px; padding: 2px 8px; box-shadow: 0 2px 8px #04081c70; }
   .site { color: #fff; text-shadow: 0 1px 3px #000, 0 0 2px #000; }
-  .fare { color: #ffe08a; font-size: 14px !important; text-shadow: 0 1px 3px #000, 0 0 2px #000; }
+  .fare { color: #ffe08a; font-size: 16px !important; text-shadow: 0 1px 3px #000, 0 0 2px #000; }
   #tip { position: fixed; left: 0; top: 0; pointer-events: none; padding: 5px 9px; white-space: pre-line; max-width: 260px; font-size: 13px; }
   #news { position: fixed; left: 50%; top: 70px; transform: translateX(-50%); font-weight: 600; }
   dialog { border: 0; color: inherit; width: min(92vw, 440px); padding: 18px; }
   dialog[open] { display: grid; gap: 12px; }
-  dialog::backdrop { background: #0a0f2199; }
+  dialog::backdrop { background: #0a0f2180; backdrop-filter: blur(4px); }
   @media (max-width: 760px) {
     #top { right: 10px; gap: 6px; justify-content: space-between; }
     #top b { font-size: 14px; }
@@ -52,7 +54,8 @@
   }
 </style>
 <script type="importmap">
-{ "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js" } }
+{ "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/" } }
 </script>
 </head>
 <body>

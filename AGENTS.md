@@ -8,6 +8,6 @@ Bomb Earth), `src/world.js` (terrain, towns, industries, all from the seed), `sr
 - A track's curve through a cell is one function, `View.bend`: the track drawn and the vehicle on it both take it.
 - Houses and trees stand at a cell's corners, tracks leave by its edges: they never meet.
 - A cell is 0.6 wide on every size: the planet's radius is size / 2.
-- Links: `?seed=7` a planet, `&size=` 10 to 30, `&demo` a network at work, `&far=` the camera, `&tab=Lines`. A linked
+- Links: `?seed=7` a planet, `&size=` 10 to 30, `&demo` a network at work, `&far=` the camera, `&sun=` where the sun starts (0 over the first town, 3.1 its night), `&tab=Lines`. A linked
   game is never saved; without a link, the game is kept in localStorage (`tiny-lines`).
 - Local server: 8370, the agent `com.tinylines.server-8370`. Hidden browser: `node tools/browser.js`, port 9470.

@@ -10,7 +10,7 @@ export const MODE = {
   train: { name: 'Train', stop: 'Station', icon: '🚆', track: 'rail', price: 22000, stopPrice: 9000, cap: 60, speed: 1.7, upkeep: 450, cars: 4 },
   truck: { name: 'Truck', stop: 'Truck stop', icon: '🚚', track: 'road', price: 6000, stopPrice: 3000, cap: 18, speed: 1.3, upkeep: 120, cars: 1 },
   ship: { name: 'Ship', stop: 'Dock', icon: '🚢', price: 30000, stopPrice: 12000, cap: 140, speed: 0.85, upkeep: 500, cars: 1 },
-  plane: { name: 'Plane', stop: 'Airport', icon: '✈️', price: 70000, stopPrice: 60000, cap: 50, speed: 5, upkeep: 1600, cars: 1, only: 'Passengers' },
+  plane: { name: 'Plane', stop: 'Airport', icon: '✈️', price: 70000, stopPrice: 60000, cap: 30, speed: 4, upkeep: 2600, cars: 1, only: 'Passengers' },
 };
 export const TRACK = { rail: { name: 'Rail', price: 1200 }, road: { name: 'Road', price: 600 } };
 export const LINE_COLORS = [0xe4572e, 0x2e86ab, 0xf3a712, 0x7a5195, 0x3a9d5d, 0xd1478c, 0x2a9d8f, 0x5c6bc0];

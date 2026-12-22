@@ -291,6 +291,7 @@ function menu() {
   const size = tabs(d, [[14, 'Small'], [20, 'Medium'], [26, 'Large']].map(([value, label]) => ({ value, label, title: `${(10 * value * value + 2).toLocaleString('en-US')} cells` })), game.size, () => {});
   tabs(d, [{ value: true, label: 'Day and night', title: 'The sun goes round in two minutes' }, { value: false, label: 'Always day', title: 'The side you see is always lit' }], view.turning, (v) => { view.turning = v; });
   tabs(d, [{ value: true, label: 'Sound on', title: 'A note for each fare and each work' }, { value: false, label: 'Sound off', title: 'No sound' }], loud, (v) => { loud = v; localStorage.setItem(`${SAVE}-sound`, v ? 'On' : 'Off'); });
+  tabs(d, [{ value: true, label: 'Rich picture', title: 'Lights glow, every point drawn' }, { value: false, label: 'Light picture', title: 'For a slower machine: no glow, fewer points' }], view.rich, (v) => { view.rich = v; localStorage.setItem(`${SAVE}-picture`, v ? 'Rich' : 'Light'); view.resize(); });
   el(d, 'p', 'note', 'Turn: a drag with Look, the right button, two fingers or the arrows. Zoom: the wheel or a pinch. Tools: 1 to 9. Space: pause. The game is kept in this browser.');
   const b = el(d, 'div', 'btns');
   button(b, 'Back to the game', 'Close this menu', () => d.close());
@@ -337,7 +338,7 @@ function news(text) { $('#news').textContent = text; $('#news').hidden = false; 
 // ============================================================================
 // PART 4 — THE CLOCK
 // ============================================================================
-let before = performance.now(), said = 0, kept = before;
+let shown = 0, before = performance.now(), said = 0, kept = before;
 function frame(t) {
   requestAnimationFrame(frame);
   const dt = Math.min(0.1, (t - before) / 1000);
@@ -349,11 +350,13 @@ function frame(t) {
     const p = view.places?.get(follow)?.clone().normalize();
     if (p) view.aim(Math.atan2(p.x, p.z), Math.asin(p.y), view.look.far); else follow = null;
   }
-  view.frame(dt);
+  view.frame(dt, $('dialog').open ? 0 : dt * Math.min(speed, 3));
   drawNames(dt);
+  // the money runs to its new figure
+  shown = Math.abs(game.money - shown) < 1 ? game.money : shown + (game.money - shown) * Math.min(1, dt * 8);
+  money.textContent = cash(shown);
   if (t - said > 400) {
     said = t;
-    money.textContent = cash(game.money);
     date.textContent = `Year ${Math.floor(game.day / 360) + 1}, month ${Math.floor(game.day / 30) % 12 + 1}`;
     if (!pressed) panel();
   }
@@ -363,11 +366,13 @@ function frame(t) {
 
 addEventListener('resize', () => view.resize());
 addEventListener('pagehide', keep);
+view.rich = localStorage.getItem(`${SAVE}-picture`) !== 'Light';
 view.resize();
 const saved = !linked && JSON.parse(localStorage.getItem(SAVE) ?? 'null');
 if (saved) open(saved.seed, saved.size, saved);
 else open(Number(asked.get('seed')) || (linked ? 7 : newSeed()), Math.min(30, Math.max(10, Number(asked.get('size')) || 20)));
-if (asked.has('far')) view.look.far = view.now.far = Number(asked.get('far'));
+if (asked.has('far')) view.look.far = Number(asked.get('far'));
+if (asked.has('sun')) view.sunAngle = view.look.lon + Number(asked.get('sun'));
 if (asked.has('tab') && PANELS[asked.get('tab')]) setTab(asked.get('tab')); else panel();
 window.tiny = { get game() { return game; }, view };   // (for the checks from a console)
 requestAnimationFrame(frame);
