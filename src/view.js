@@ -6,7 +6,7 @@ import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { LAND, CARGO, INDUSTRY, random } from './world.js';
-import { MODE, CAR } from './game.js';
+import { MODE, CAR, PLACES } from './game.js';
 import { MODELS, LIGHTS, solid } from './models.js';
 
 const { lerp, clamp, smoothstep } = THREE.MathUtils;
@@ -23,7 +23,10 @@ const NOISE = `
 const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
 const LIT = new THREE.Color(3.4, 1.9, 0.7), HEAD = new THREE.Color(5, 4.2, 2.6), BEAM = new THREE.Color(0.55, 0.45, 0.26);   // (brighter than white: they glow)
 const LANE = 0.05;        // (each way keeps to its right: two trains meeting never touch)
-const CHIMNEY = { Steelworks: 0xb9b4b8, Refinery: 0xd8d2cc, Mill: 0xf2eee6, Sawmill: 0xe9e2d6 };   // (their smoke)
+const WALLS = [0xffb3a7, 0xffd97a, 0x9fe0d0, 0xa9cdf8, 0xf7b7dc, 0xfff0c9, 0xc9e88a], ROOFS = [0xff6b4a, 0xffa53d, 0x3fa9d9, 0xe0529c, 0x35b890];   // (a town's paints)
+const SIGHTS = { sand: 'lighthouse', plain: 'windmill', hill: 'mast', forest: 'castle' };   // (what stands here and there, by terrain)
+const CHIMNEY = { 'Power station': 0xffffff, Factory: 0xf3d9ff, Cannery: 0xffffff, Brickworks: 0xe8d6c8,  Steelworks: 0xb9b4b8, Refinery: 0xd8d2cc, Mill: 0xf2eee6, Sawmill: 0xe9e2d6 };   // (their smoke)
+const PEAK = 2.1;   // (above the highest ground there can be: the top level's)
 const BRIDGE = 0.2, DEEP = 0.3;   // (a track's height over the sea; its depth under a mountain: a tunnel)
 
 // the matrix of a model at a point of the planet, looking along a way; tilt: leaning with it
@@ -140,13 +143,13 @@ export class View {
           float mid = grain(vAt, 7.0, point), small = grain(vAt, 29.0, point), tiny = grain(vAt, 115.0, point);
           vec4 part = pow(max(vKind + (mid + small * 0.6) * vec4(0.5, -0.5, 0.6, -0.6), 0.0), vec4(3.0));
           part /= dot(part, vec4(1.0)) + 0.0001;
-          vec3 grass = diffuseColor.rgb * (1.0 + mid * 0.55 + small * 0.6 + tiny * 0.8);
-          grass = mix(grass, grass * vec3(1.35, 1.08, 0.6), clamp(broad + mid * 0.6 + 0.2, 0.0, 1.0));
+          vec3 grass = diffuseColor.rgb * (1.0 + mid * 0.35 + small * 0.4 + tiny * 0.6);
+          grass = mix(grass, grass * vec3(1.45, 1.12, 0.6), clamp(broad * 0.8 + mid * 0.5 + 0.1, 0.0, 0.7));
           if (dot(vRow, vRow) > 0.1) grass = mix(diffuseColor.rgb * 1.15, diffuseColor.rgb * vec3(0.62, 0.5, 0.4), (0.5 + 0.5 * sin(dot(vAt, vRow) * 95.0)) * seen(30.0, point)) * (1.0 + tiny);
-          vec3 sand = vec3(0.80, 0.62, 0.34) * (1.0 + 0.07 * sin(dot(vAt, vec3(47.0, 33.0, -41.0)) + mid * 16.0) * seen(24.0, point) + small * 0.2 + tiny * 0.4);
+          vec3 sand = vec3(0.98, 0.76, 0.42) * (1.0 + 0.07 * sin(dot(vAt, vec3(47.0, 33.0, -41.0)) + mid * 16.0) * seen(24.0, point) + small * 0.2 + tiny * 0.4);
           float bed = sin(length(vAt) * 80.0 + mid * 10.0 + broad * 8.0);
-          vec3 rock = mix(vec3(0.25, 0.215, 0.19), vec3(0.56, 0.5, 0.43), clamp(0.5 + mid * 0.9 + small * 0.7 + bed * 0.2 * seen(16.0, point), 0.0, 1.0)) * (1.0 + tiny * 0.6);
-          vec3 snow = vec3(0.84, 0.9, 0.98) * (1.0 + mid * 0.1 + small * 0.08 + tiny * 0.15);
+          vec3 rock = mix(vec3(0.38, 0.29, 0.27), vec3(0.72, 0.6, 0.48), clamp(0.5 + mid * 0.9 + small * 0.7 + bed * 0.2 * seen(16.0, point), 0.0, 1.0)) * (1.0 + tiny * 0.6);
+          vec3 snow = vec3(0.93, 0.97, 1.0) * (1.0 + mid * 0.1 + small * 0.08 + tiny * 0.15);
           diffuseColor.rgb = grass * part.x + sand * part.y + rock * part.z + snow * part.w;
           float bump = part.x * (small * 0.005 + tiny * 0.0012) + part.y * small * 0.003 + part.z * (mid * 0.04 + small * 0.009) + part.w * mid * 0.012;`)
         .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
@@ -175,7 +178,7 @@ export class View {
         .replace('#include <color_fragment>', `
           vec3 slope = ripple();
           float swell = slope.x + slope.y + slope.z;
-          vec3 water = mix(vec3(0.012, 0.12, 0.27), vec3(0.03, 0.42, 0.52), smoothstep(0.0, 0.95, vShore));
+          vec3 water = mix(vec3(0.015, 0.25, 0.55), vec3(0.06, 0.68, 0.7), smoothstep(0.0, 0.95, vShore));
           float foam = smoothstep(0.86, 0.95, vShore + 0.05 * swell + 0.04 * sin(time * 0.9 + vShore * 40.0));
           diffuseColor.rgb = mix(water, vec3(0.85, 0.95, 0.95), foam * 0.75);`)
         .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\nnormal = normalize(normal - (viewMatrix * vec4(slope, 0.0)).xyz * 0.13);');
@@ -190,22 +193,23 @@ export class View {
     this.game = game; this.R = game.radius; this.version = -1; this.landVersion = game.landVersion;
     const scene = this.scene = new THREE.Scene();
     this.pass.scene = scene;
-    this.sun = new THREE.DirectionalLight(0xffe9c4, 3.6);
-    this.moon = new THREE.DirectionalLight(0x7f9dff, 0.75);   // (across from the sun: the night is blue, never black)
+    this.sun = new THREE.DirectionalLight(0xfff0d0, 3.7);
+    this.moon = new THREE.DirectionalLight(0x8fa6ff, 1.1);   // (across from the sun: the night is blue, never black)
     const reach = this.R + 1.5, cam = this.sun.shadow.camera;
     this.sun.castShadow = true;
     this.sun.shadow.mapSize.set(4096, 4096);
     Object.assign(cam, { left: -reach, right: reach, top: reach, bottom: -reach, near: 1, far: 4 * reach });
     this.sun.shadow.normalBias = 0.02;
-    scene.add(this.sun, this.moon, new THREE.HemisphereLight(0xcfe0ff, 0x8f8fc4, 0.9));
+    scene.add(this.sun, this.moon, new THREE.HemisphereLight(0xe4f0ff, 0xc9b8e8, 1.35));
     this.sky();
     this.ground();
     this.clouds();
     this.tracks = new THREE.Mesh(new THREE.BufferGeometry(), this.paving);
     this.tracks.receiveShadow = this.tracks.castShadow = true;
     scene.add(this.tracks);
-    const copies = (name, max, material = this.solid) => new Copies(scene, name, material, max);
-    this.still = { tree: copies('tree', 9000), leaf: copies('leaf', 9000), bush: copies('bush', 6000), rock: copies('rock', 3000), mouth: copies('mouth', 400), house: copies('house', 2600), tower: copies('tower', 1200), spire: copies('spire', 60), lamp: copies('lamp', 6000, this.night), pool: copies('pool', 900, this.night) };
+    const copies = (name, max, material = this.solid) => new Copies(scene, name, material, Math.ceil(max * Math.max(1, game.cells.length / 4000)));
+    this.still = { tree: copies('tree', 9000), leaf: copies('leaf', 9000), bush: copies('bush', 6000), rock: copies('rock', 3000), mouth: copies('mouth', 400), house: copies('house', 2600), tower: copies('tower', 1200), spire: copies('spire', 60), cottage: copies('cottage', 2600), flower: copies('flower', 4000), lamp: copies('lamp', 6000, this.night), pool: copies('pool', 900, this.night) };
+    for (const b of ['shop', 'flats', 'hotel', 'bank', 'townhall', 'cinema', 'watertower', ...Object.values(PLACES), 'lighthouse', 'windmill', 'mast', 'castle']) this.still[b] = copies(b, 300);
     for (const m of Object.keys(MODE)) this.still[`${m}_stop`] = copies(`${m}_stop`, 200);
     for (const k of Object.keys(INDUSTRY)) this.still[k] = copies(k, 12);
     this.moving = { loco: copies('loco', 400), wagon: copies('wagon', 1600), coach: copies('coach', 1600), puff: copies('puff', 1500), truck: copies('truck', 600), ship: copies('ship', 300), plane: copies('plane', 200), head: copies('lamp', 1500, this.night), beam: copies('beam', 1500, this.night) };
@@ -223,10 +227,10 @@ export class View {
   sky() {
     const paint = document.createElement('canvas'), c = paint.getContext('2d'), blobs = random(8);
     paint.width = 1024; paint.height = 512;
-    c.fillStyle = '#0b1026'; c.fillRect(0, 0, 1024, 512);
+    c.fillStyle = '#141c5c'; c.fillRect(0, 0, 1024, 512);
     for (let i = 0; i < 26; i++) {
       const x = 150 + blobs() * 724, y = 256 + Math.sin(x / 163) * 90 + (blobs() - 0.5) * 120, r = 60 + blobs() * 90, g = c.createRadialGradient(x, y, 0, x, y, r);
-      g.addColorStop(0, ['#3a2a6e55', '#1f4a7a50', '#6a2f6a40'][i % 3]); g.addColorStop(1, '#00000000');
+      g.addColorStop(0, ['#7a4ad070', '#2a86d060', '#d0509a55'][i % 3]); g.addColorStop(1, '#00000000');
       c.fillStyle = g; c.fillRect(0, 0, 1024, 512);
     }
     this.scene.background = new THREE.CanvasTexture(paint);
@@ -239,9 +243,9 @@ export class View {
       fragmentShader: `uniform vec3 sun; uniform float R; varying vec3 at;
         void main() {
           vec3 ray = normalize(at - cameraPosition), near = cameraPosition - ray * dot(cameraPosition, ray);
-          float d = length(near) / R, light = d < 1.0 ? pow(d, 9.0) : pow(max(0.0, 1.0 - (d - 1.0) / 0.24), 4.0);
+          float d = length(near) / R, light = d < 1.0 ? 0.7 * pow(d, 18.0) : pow(max(0.0, 1.0 - (d - 1.0) / 0.24), 5.0) * 0.7;
           float day = dot(near / (d * R), sun);
-          vec3 tint = mix(vec3(1.0, 0.42, 0.2), vec3(0.28, 0.6, 1.0), smoothstep(-0.05, 0.4, day));   // (its rim warm where the sun sets)
+          vec3 tint = mix(vec3(1.0, 0.42, 0.2), vec3(0.3, 0.68, 1.0), smoothstep(-0.05, 0.4, day));   // (its rim warm where the sun sets)
           gl_FragColor = vec4(tint * light * 0.55 * smoothstep(-0.3, 0.3, day) + vec3(0.03, 0.05, 0.14) * light, 1.0);
           #include <tonemapping_fragment>
           #include <colorspace_fragment>
@@ -261,7 +265,7 @@ export class View {
   }
 
   clouds() {
-    const rnd = random(21), n = this.R * 5;
+    const rnd = random(21), n = Math.round(this.R * this.R / 2.4);
     const sky = new Copies(this.scene, 'cloud', this.cloudy, n);
     sky.begin();
     for (let i = 0; i < n; i++) {
@@ -295,8 +299,8 @@ export class View {
       w[3] += white;
       return w;
     };
-    const ROCK = new THREE.Color(0xa48a68), FOOT = new THREE.Color(0x6f5a44), NONE = V();
-    const owner = { land: [], sea: [] };   // (each triangle's cell: what a click on it means)
+    const ROCK = new THREE.Color(0xe0b070), FOOT = new THREE.Color(0xa87848), NONE = V(), ids = [], corner = new Map();   // (a corner's own number: the grid gives the same object to its three cells)
+    for (const { corners } of cells) for (const c of corners) if (!corner.has(c)) corner.set(c, cells.length + corner.size);
     cells.forEach(({ center, corners, nb }, i) => {
       const n = corners.length, up = (c, h) => c.clone().multiplyScalar(this.R + h), wet = land[i] === 'sea', field = this.fields.get(i);
       const beside = (k) => [i, nb[(k + n - 1) % n], nb[k]], dry = (k) => beside(k).filter((j) => land[j] !== 'sea');
@@ -304,11 +308,11 @@ export class View {
       const depth = (k) => Math.max(...beside(k).map((j) => near[j]));
       corners.forEach((c, k) => {
         const m = (k + 1) % n, d = corners[m];
-        if (wet) { sea.tri(ROCK, up(center, 0), up(c, 0), up(d, 0)); shore.push(near[i], depth(k), depth(m)); owner.sea.push(i); return; }
+        if (wet) { sea.tri(ROCK, up(center, 0), up(c, 0), up(d, 0)); shore.push(near[i], depth(k), depth(m)); return; }
         skin.blend(field ? [tints[i], tints[i], tints[i]] : [tints[i], hue(k), hue(m)], up(center, ground[i]), up(c, tops[i][k]), up(d, tops[i][m]));
         kinds.push(...mix([i], ground[i]), ...mix(dry(k), tops[i][k]), ...mix(dry(m), tops[i][m]));
         for (let v = 0; v < 3; v++) rows.push(...(field ?? NONE));
-        owner.land.push(i);
+        ids.push(i, corner.get(c), corner.get(d));
         if (land[nb[k]] !== 'sea') return;
         cliff.blend([FOOT, FOOT, ROCK], up(c, -0.05), up(d, -0.05), up(d, tops[i][m])); cliff.blend([FOOT, ROCK, ROCK], up(c, -0.05), up(d, tops[i][m]), up(c, tops[i][k]));
       });
@@ -318,20 +322,17 @@ export class View {
     soil.setAttribute('row', new THREE.Float32BufferAttribute(rows, 3));
     water.setAttribute('shore', new THREE.Float32BufferAttribute(shore, 1));
     // the slopes round, not faceted: a point's normal is the sum of its triangles'
-    const { position, normal } = soil.attributes, sums = new Map(), key = (v) => [0, 1, 2].map((a) => Math.round(position.array[v * 3 + a] * 1e3)).join();
-    const keys = Array.from({ length: position.count }, (_, v) => key(v));
-    keys.forEach((k, v) => { if (!sums.has(k)) sums.set(k, V()); sums.get(k).add(P.fromBufferAttribute(normal, v)); });
-    keys.forEach((k, v) => normal.setXYZ(v, ...P.copy(sums.get(k)).normalize()));
+    const normal = soil.attributes.normal, sums = new Float32Array((cells.length + corner.size) * 3);
+    ids.forEach((id, v) => { for (let x = 0; x < 3; x++) sums[id * 3 + x] += normal.array[v * 3 + x]; });
+    ids.forEach((id, v) => normal.setXYZ(v, ...P.fromArray(sums, id * 3).normalize()));
     for (let v = 0; v < water.attributes.position.count; v++) water.attributes.normal.setXYZ(v, ...P.fromBufferAttribute(water.attributes.position, v).normalize());
     for (const old of this.layers ?? []) { old.removeFromParent(); old.geometry.dispose(); }
-    this.layers = [[soil, this.earth, owner.land], [water, this.sea, owner.sea], [cliff.geometry(), this.solid]].map(([g, m, of]) => {
+    this.layers = [[soil, this.earth], [water, this.sea], [cliff.geometry(), this.solid]].map(([g, m]) => {
       const mesh = new THREE.Mesh(g, m);
       mesh.receiveShadow = mesh.castShadow = true;
-      mesh.userData.of = of;
       this.scene.add(mesh);
       return mesh;
     });
-    this.floor = this.layers.slice(0, 2);
     this.faces = [];   // (the planes of the ground before, forgotten)
   }
 
@@ -439,15 +440,19 @@ export class View {
       }
       if (town) {
         still.pool.add(stand(heart.clone().setLength(heart.length() + 0.035), center.clone().sub(corners[0]), S.set(1.1, 1, 1.1)), 0x6a3f14);
-        const near = 1 - town.cells.indexOf(i) / 19, busy = town.pop / 9000;
+        const rank = town.cells.indexOf(i), near = 1 - rank / 19, busy = Math.min(1, town.pop / 5000), arms = cells[i].nb.filter((_, k) => (game.road[i] | game.rail[i]) >> k & 1).length;
+        if (PLACES[rank] && arms < 2) return still[PLACES[rank]].add(stand(heart, corners[0].clone().sub(center)));
         corners.forEach((_, k) => {
-          const [a, b] = dice[k], tall = near * busy * (0.4 + a) > 0.16, at = corner(k, 0.6);
-          const wide = 0.09 + b * 0.035, first = i === town.cell && !k, high = tall ? 0.12 + near * busy * 0.5 * (0.5 + a) : 0.07 + a * 0.05;
-          if (first) return still.spire.add(stand(at, heart.clone().sub(at), S.set(1.15, 1.15, 1.15)), 0x5f7f96);
-          still[tall ? 'tower' : 'house'].add(stand(at, center, S.set(wide, high, wide)), tall ? [0xdfe6ea, 0xf0d9b8, 0xb9cdd8][k % 3] : [0xc4594a, 0xd98b4a, 0x5f7f96, 0xb5704f][Math.floor(a * 4)]);
+          const [a, b] = dice[k], at = corner(k, 0.6), face = heart.clone().sub(at), own = rank ? undefined : ['spire', , 'townhall', town.pop > 700 && 'bank'][k];
+          if (own) return still[own].add(stand(at, face), 0x4f8fd0);
+          // (shops everywhere, the rest as the town grows)
+          const pick = Math.floor(b * 16), big = [, , , town.pop > 900 && 'flats', town.pop > 900 && 'flats', town.pop > 1100 && 'cinema', town.pop > 1500 && 'hotel', town.pop > 500 && 'watertower'][pick] || (pick < 3 && 'shop');
+          if (big && near > 0.3) return still[big].add(stand(at, face), WALLS[Math.floor(a * WALLS.length)]);
+          const tall = near * busy * (0.4 + a) > 0.2, wide = 0.09 + b * 0.035, high = tall ? 0.14 + near * busy * 0.4 * (0.5 + a) : 0.07 + a * 0.05;
+          const kind = tall ? 'tower' : k % 2 ? 'cottage' : 'house', tint = tall ? [0xffffff, 0xffd9a0, 0xa8e0ff, 0xffb8c8][k % 4] : k % 2 ? WALLS[Math.floor(a * WALLS.length)] : ROOFS[Math.floor(a * ROOFS.length)];
+          still[kind].add(stand(at, face, S.set(wide, high, wide)), tint);
           for (let y = tall ? 0.17 : 0.28; y < (tall ? 0.9 : 0.5); y += tall ? 0.22 : 1) {
-            const lit = at.clone().setLength(at.length() + high * y);
-            still.lamp.add(stand(lit, center, S.set(wide * 1.05, 0.014, wide * 1.05)), LIT);
+            still.lamp.add(stand(at.clone().setLength(at.length() + high * y), face, S.set(wide * 1.05, 0.014, wide * 1.05)), LIT);
           }
         });
         return;
@@ -459,8 +464,11 @@ export class View {
       corners.forEach((_, k) => {
         const [a, b] = dice[k], big = 0.75 + b * 0.6;
         const at = stand(corner(k, 0.55 + b * 0.2), corners[(k + 2) % corners.length].clone().sub(center), S.set(big, big, big)), round = land[i] !== 'snow' && (i * 7 + k) % 5 < 2;
-        if (a < trees) still[round ? 'leaf' : 'tree'].add(at, land[i] === 'snow' ? 0xdfe9ea : (round ? [0x7fb04a, 0x9abf4e, 0xd9a441] : [0x3f8a4f, 0x57964a, 0x2f7558])[(i + k) % 3]);
-        else if (a > 0.86 && land[i] === 'plain') still.bush.add(at, [0x6fa347, 0x8bb552, 0xe7a9b8][(i + k) % 3]);
+        const sight = k === i % corners.length && Math.floor(b * 997) % 9 === 0 && SIGHTS[land[i]];
+        if (sight && a > 0.3) still[sight].add(stand(corner(k, 0.5), center.clone().sub(corners[k])));
+        else if (a < trees) still[round ? 'leaf' : 'tree'].add(at, land[i] === 'snow' ? 0xe8f6f8 : (round ? [0x8fdc4a, 0xff9ebb, 0xffb83d, 0x6fd05a] : [0x2fae62, 0x55c257, 0x22986a, 0x3fbf7a])[(i + k) % 4]);
+        else if (a > 0.7 && land[i] === 'plain') still.flower.add(at, [0xff6b8a, 0xffd23f, 0xffffff, 0xb67bff][(i * 3 + k) % 4]);
+        else if (a > 0.6 && land[i] === 'plain') still.bush.add(at, [0x6fcf4a, 0x9be05a, 0xff9ebb][(i + k) % 3]);
         else if (a > (land[i] === 'mountain' ? 0.7 : 0.93) && land[i] !== 'sea') still.rock.add(at, 0xa8a09a);
       });
     });
@@ -557,12 +565,23 @@ export class View {
   }
   zoom(by) { this.aim(this.look.lon, this.look.lat, this.look.far * by); }
 
-  // the cell under a point of the screen: the first triangle of the ground or the sea its ray meets
+  // the cell under a point of the screen: the eye's ray walked down, from cell to nearer cell, till it meets the ground
   pick(x, y) {
-    const ray = new THREE.Raycaster();
+    const ray = new THREE.Raycaster(), { cells } = this.game, p = V();
     ray.setFromCamera(new THREE.Vector2((x / innerWidth) * 2 - 1, 1 - (y / innerHeight) * 2), this.camera);
-    const [hit] = ray.intersectObjects(this.floor);
-    return hit ? hit.object.userData.of[hit.faceIndex] : -1;
+    const { origin, direction } = ray.ray, mid = -origin.dot(direction), side = this.R + PEAK, deep = side * side - origin.lengthSq() + mid * mid;
+    if (deep < 0) return -1;
+    let c = this.picked ?? 0;
+    if (c >= cells.length) c = 0;
+    for (let t = Math.max(0, mid - Math.sqrt(deep)); t < mid + Math.sqrt(deep); t += 0.06) {
+      p.copy(direction).multiplyScalar(t).add(origin);
+      for (let best = -1; best !== c;) {
+        if (best >= 0) c = best;
+        best = cells[c].nb.reduce((a, b) => (cells[b].center.dot(p) > cells[a].center.dot(p) ? b : a), c);
+      }
+      if (p.length() <= (this.game.land[c] === 'sea' ? this.R : this.surface(c, p))) return this.picked = c;
+    }
+    return -1;
   }
   // a cell's place on the screen; null behind the planet
   onScreen(cell, lift = 0.3) {
@@ -600,7 +619,12 @@ export class View {
     // the sun goes round in 2 minutes; Day: it stays over the camera's shoulder
     if (this.turning) this.sunAngle += dt * Math.PI / 60; else this.sunAngle = now.lon - 0.6;
     const way = this.sunWay.value.set(Math.sin(this.sunAngle), 0.35, Math.cos(this.sunAngle)).normalize();
-    this.sun.position.copy(way).multiplyScalar(2 * (this.R + 1));
+    const cam = this.sun.shadow.camera, half = Math.min(this.R + 1.5, now.far * 1.3 + 2);
+    Object.assign(cam, { left: -half, right: half, top: half, bottom: -half });
+    cam.updateProjectionMatrix();
+    this.sun.target.position.copy(at).multiplyScalar(1 - half / (this.R + 1.5));
+    this.sun.target.updateMatrixWorld();
+    this.sun.position.copy(way).multiplyScalar(2 * (this.R + 1)).add(this.sun.target.position);
     this.moon.position.copy(way).multiplyScalar(-10);
     this.disc.position.copy(way).multiplyScalar(180);
     if (this.rich) this.composer.render(); else this.renderer.render(this.scene, this.camera);

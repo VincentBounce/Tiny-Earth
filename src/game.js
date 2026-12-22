@@ -10,10 +10,12 @@ export const MODE = {
   train: { name: 'Train', stop: 'Station', icon: '🚆', track: 'rail', price: 22000, stopPrice: 9000, cap: 60, speed: 1.7, upkeep: 450, cars: 4 },
   truck: { name: 'Truck', stop: 'Truck stop', icon: '🚚', track: 'road', price: 6000, stopPrice: 3000, cap: 18, speed: 1.3, upkeep: 120, cars: 1 },
   ship: { name: 'Ship', stop: 'Dock', icon: '🚢', price: 30000, stopPrice: 12000, cap: 140, speed: 0.85, upkeep: 500, cars: 1 },
-  plane: { name: 'Plane', stop: 'Airport', icon: '✈️', price: 70000, stopPrice: 60000, cap: 30, speed: 4, upkeep: 2600, cars: 1, only: 'Passengers' },
+  plane: { name: 'Plane', stop: 'Airport', icon: '✈️', price: 70000, stopPrice: 60000, cap: 30, speed: 4, upkeep: 2600, cars: 1, only: ['Passengers', 'Mail'] },
 };
 export const TRACK = { rail: { name: 'Rail', price: 1200 }, road: { name: 'Road', price: 600 } };
 export const LINE_COLORS = [0xe4572e, 0x2e86ab, 0xf3a712, 0x7a5195, 0x3a9d5d, 0xd1478c, 0x2a9d8f, 0x5c6bc0];
+// a town's great places, by the rank of their cell in it: no street goes through them
+export const PLACES = { 4: 'park', 8: 'stadium', 13: 'funfair' };
 export const REACH = 2;   // (a stop serves what stands this many cells around it)
 export const LOAN = { step: 50000, max: 400000, interest: 0.004 };
 export const DIG = { price: 2500, sea: 4, top: 12, wide: 8 };   // (a cell one level up or down; times so much from or to the sea; the highest; Level's reach)
@@ -36,7 +38,7 @@ export const GOALS = [
 
 export class Game {
   constructor(seed, size, saved) {
-    Object.assign(this, makeWorld(seed, size), { seed, size, radius: size / 2 });
+    Object.assign(this, makeWorld(seed, size, saved && !saved.late), { late: !saved || !!saved.late, seed, size, radius: size / 2 });
     const n = this.cells.length;
     // a track: each cell's arms, a bit for each neighbour it is joined to
     this.rail = new Uint8Array(n); this.road = new Uint8Array(n);
@@ -61,7 +63,7 @@ export class Game {
   save() {
     const arms = (a) => [...a].flatMap((m, i) => (m ? [[i, m]] : []));
     const { seed, size, money, loan, day, stations, lines, vehicles, next, delivered, total, goals, month, last } = this;
-    return { seed, size, money, loan, day, lines, next, delivered, total, goals, month, last, rail: arms(this.rail), road: arms(this.road),
+    return { late: this.late, seed, size, money, loan, day, lines, next, delivered, total, goals, month, last, rail: arms(this.rail), road: arms(this.road),
       shaped: [...this.shaped].map((c) => [c, this.level[c], this.land[c]]),
       stations: stations.map(({ id, mode, cell, name, wait }) => ({ id, mode, cell, name, wait })),
       vehicles: vehicles.map(({ id, line, at, load }) => ({ id, line, at, load })),   // (a vehicle on its way starts again from its last stop)
@@ -300,7 +302,7 @@ export class Game {
   // some line with a vehicle takes this cargo from this stop to one that wants it
   carries(line, s, cargo) {
     const { only } = MODE[line.mode];
-    return (!only || only === cargo) && line.stops.some((id) => id !== s.id && this.station(id).takes.has(cargo));
+    return (!only || only.includes(cargo)) && line.stops.some((id) => id !== s.id && this.station(id).takes.has(cargo));
   }
   served(s, cargo) { return this.lines.some((l) => l.stops.includes(s.id) && this.fleet(l).length && this.carries(l, s, cargo)); }
 
@@ -381,12 +383,13 @@ export class Game {
     return stops.length > 0;
   }
   newDay() {
-    for (const t of this.towns) this.bring('Passengers', t.pop / 9 / MONTH, (s) => s.towns.includes(t));
+    for (const t of this.towns) for (const [cargo, share] of [['Passengers', 9], ['Mail', 22]]) this.bring(cargo, t.pop / share / MONTH, (s) => s.towns.includes(t));
     for (const d of this.industries) {
       const { takes, makes } = INDUSTRY[d.kind], here = (s) => s.industries.includes(d);
       if (!takes.length) { if (this.bring(makes, d.rate / MONTH, here)) d.moved++; continue; }
       const n = Math.min(12, ...takes.map((c) => d.stock[c] ?? 0));   // (as much of each thing it takes)
       for (const c of takes) d.stock[c] = (d.stock[c] ?? 0) - n;
+      if (!makes) continue;   // (a power station: its power goes to all)
       d.out = Math.min(600, d.out + n * takes.length);
       const go = Math.min(20, d.out);
       if (go && this.bring(makes, go, here)) d.out -= go;
@@ -413,7 +416,7 @@ export class Game {
     const want = Math.min(19, 1 + Math.floor(t.pop / 280)), before = t.cells.length;
     while (t.cells.length < want) {
       const free = (c) => !this.townAt.has(c) && !this.industryAt.has(c) && !this.stationAt.has(c) && !this.rail[c] && !this.road[c] && !['sea', 'mountain'].includes(this.land[c]);
-      const from = t.cells.find((c) => this.cells[c].nb.some(free));
+      const from = t.cells.find((c, k) => !PLACES[k] && this.cells[c].nb.some(free));
       if (from === undefined) break;
       const cell = this.cells[from].nb.find(free);
       t.cells.push(cell); this.townAt.set(cell, t);
@@ -448,7 +451,7 @@ export class Game {
     this.connect('train', home, others[0], 2);
     this.connect('train', others[0], others[1], 2);
     this.connect('truck', home, others[1], 4);
-    for (const [from, to] of [['Logging camp', 'Sawmill'], ['Farm', 'Mill'], ['Ore mine', 'Steelworks'], ['Coal mine', 'Steelworks']]) {
+    for (const [from, to] of [['Logging camp', 'Sawmill'], ['Farm', 'Mill'], ['Ore mine', 'Steelworks'], ['Coal mine', 'Steelworks'], ['Quarry', 'Brickworks']]) {
       const b = near(home, kind(to))[0], a = b && near(b, kind(from))[0];
       if (!a) continue;
       this.connect('train', a, b, 2);
@@ -456,6 +459,8 @@ export class Game {
     }
     const rig = near(home, kind('Oil rig'))[0];
     if (rig) near(rig, kind('Refinery')).some((r) => this.connect('ship', rig, r, 2));
+    const fish = near(home, kind('Fishing ground'))[0];
+    if (fish) near(fish, kind('Cannery')).some((c) => this.connect('ship', fish, c, 2));
     this.connect('plane', home, others.at(-1), 2);
     this.money = 500000; this.month = {};
   }

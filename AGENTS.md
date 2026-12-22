@@ -9,9 +9,11 @@ Bomb Earth), `src/world.js` (terrain, towns, industries, all from the seed), `sr
 - The relief: a height per corner, the mean of the three cells it joins (`relief`, world.js), so the ground is one surface. Levels change
   in play (`Game.dig` what would change, `Game.shape` does it), never by more than STEEP from a cell to the next.
   `View.surface` gives its height anywhere: tracks, vehicles, houses and trees all stand on it. No model for mountains.
+- A planet saved before the `late` industries keeps its own places: they are laid after all the others.
+- A town's great places (`PLACES`) are dead ends by construction: no street leaves from them.
 - Textures are made in the shaders (`earthMaterial`, `grained`), from noise in space: no picture, no seam.
 - Houses and trees stand at a cell's corners, tracks leave by its edges: they never meet.
 - A cell is 0.6 wide on every size: the planet's radius is size / 2.
-- Links: `?seed=7` a planet, `&size=` 10 to 30, `&demo` a network at work, `&far=` the camera, `&sun=` where the sun starts (0 over the first town, 3.1 its night), `&tab=Lines`. A linked
+- Links: `?seed=7` a planet, `&size=` 10 to 48, `&demo` a network at work, `&far=` the camera, `&sun=` where the sun starts (0 over the first town, 3.1 its night), `&tab=Lines`. A linked
   game is never saved; without a link, the game is kept in localStorage (`tiny-lines`).
 - Local server: 8370, the agent `com.tinylines.server-8370`. Hidden browser: `node tools/browser.js`, port 9470.

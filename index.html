@@ -6,8 +6,8 @@
 <title>Tiny Lines</title>
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><circle cx='16' cy='16' r='14' fill='%233f9fc4'/><path d='M4 20Q16 8 28 14' stroke='%23e4572e' stroke-width='5' fill='none'/></svg>">
 <style>
-  :root { --paper: #fbf5e6; --ink: #2d3142; --soft: #2d314212; --accent: linear-gradient(#2a9bb0, #1a6b80); }
-  html, body { margin: 0; height: 100%; overflow: hidden; background: #0b1026; color: var(--ink); font: 14px/1.4 system-ui, sans-serif; -webkit-user-select: none; user-select: none; }
+  :root { --paper: #fbf5e6; --ink: #2d3142; --soft: #2d314212; --accent: linear-gradient(#ff9a4d, #f0593e); }
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #141c5c; color: var(--ink); font: 14px/1.4 system-ui, sans-serif; -webkit-user-select: none; user-select: none; }
   canvas { position: fixed; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; cursor: grab; }
   canvas.build { cursor: crosshair; }
   [hidden] { display: none !important; }
@@ -27,7 +27,7 @@
   @media (hover: hover) { :is(.tab, .btn):not(:disabled, .on):hover { background: #2d31422e; } }
   :is(.tab, .btn):not(:disabled):active { transform: scale(0.96); }
   .tab { background: none; flex: 1; }
-  .tab.on { background: var(--accent); color: #fff; box-shadow: 0 2px 7px #1a6b8066, inset 0 1px #ffffff50; }
+  .tab.on { background: var(--accent); color: #fff; box-shadow: 0 2px 7px #f0593e66, inset 0 1px #ffffff50; }
   .btn { background: #2d314222; }
   .btn:disabled { opacity: 0.45; cursor: default; }
   .btns { display: flex; flex-wrap: wrap; gap: 6px; }

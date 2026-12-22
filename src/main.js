@@ -52,7 +52,7 @@ const TOOLS = [
   ['Station', '🚉', 'For trains, 2 cells at most from what it serves'],
   ['Truck stop', '🚚', 'For trucks, 2 cells at most from what it serves'],
   ['Dock', '⚓', 'For ships, on the sea beside a shore or a rig'],
-  ['Airport', '🛬', 'For planes, passengers only'],
+  ['Airport', '🛬', 'For planes, passengers and mail'],
   ['Line', '🔁', 'Click the stops in turn, then create the line'],
   ['Remove', '🧨', 'Click a stop or a track: nothing is paid back'],
   ['Raise', '🔼', 'Click: the ground one level up, the sea made land', 'R'],
@@ -253,8 +253,8 @@ const PANELS = {
       const { takes, makes } = INDUSTRY[chosen.kind];
       el(p, 'h2', '', chosen.kind);
       for (const c of takes) row(p, `Takes ${named(c)}`, `${Math.floor(chosen.stock[c] ?? 0)} in stock`);
-      row(p, `Makes ${named(makes)}`, takes.length ? `${Math.floor(chosen.out)} ready` : `${chosen.rate} a month`);
-      el(p, 'p', 'note', takes.length ? 'Makes as much as it is brought' : 'Makes more while its output is carried away');
+      if (makes) row(p, `Makes ${named(makes)}`, takes.length ? `${Math.floor(chosen.out)} ready` : `${chosen.rate} a month`);
+      el(p, 'p', 'note', !makes ? 'Burns all it is brought, and pays well for it' : takes.length ? 'Makes as much as it is brought' : 'Makes more while its output is carried away');
     } else {
       el(p, 'h2', '', chosen.name);
       row(p, 'People', chosen.pop.toLocaleString('en-US'));
@@ -303,7 +303,7 @@ function menu() {
   d.replaceChildren();
   el(d, 'h2', '', 'Tiny Lines');
   el(d, 'p', '', 'Join the towns and industries of a small round planet by rail, road, sea and air');
-  const size = tabs(d, [[14, 'Small'], [20, 'Medium'], [26, 'Large']].map(([value, label]) => ({ value, label, title: `${(10 * value * value + 2).toLocaleString('en-US')} cells` })), game.size, () => {});
+  const size = tabs(d, [[20, 'Small'], [32, 'Medium'], [44, 'Large']].map(([value, label]) => ({ value, label, title: `${(10 * value * value + 2).toLocaleString('en-US')} cells` })), game.size < 26 ? 20 : game.size < 38 ? 32 : 44, () => {});   // (another size, a link's or an older game's: the nearest)
   tabs(d, [{ value: true, label: 'Day and night', title: 'The sun goes round in two minutes' }, { value: false, label: 'Always day', title: 'The side you see is always lit' }], view.turning, (v) => { view.turning = v; });
   tabs(d, [{ value: true, label: 'Sound on', title: 'A note for each fare and each work' }, { value: false, label: 'Sound off', title: 'No sound' }], loud, (v) => { loud = v; localStorage.setItem(`${SAVE}-sound`, v ? 'On' : 'Off'); });
   tabs(d, [{ value: true, label: 'Rich picture', title: 'Lights glow, every point drawn' }, { value: false, label: 'Light picture', title: 'For a slower machine: no glow, fewer points' }], view.rich, (v) => { view.rich = v; localStorage.setItem(`${SAVE}-picture`, v ? 'Rich' : 'Light'); view.resize(); });
@@ -385,7 +385,7 @@ view.rich = localStorage.getItem(`${SAVE}-picture`) !== 'Light';
 view.resize();
 const saved = !linked && JSON.parse(localStorage.getItem(SAVE) ?? 'null');
 if (saved) open(saved.seed, saved.size, saved);
-else open(Number(asked.get('seed')) || (linked ? 7 : newSeed()), Math.min(30, Math.max(10, Number(asked.get('size')) || 20)));
+else open(Number(asked.get('seed')) || (linked ? 7 : newSeed()), Math.min(48, Math.max(10, Number(asked.get('size')) || 32)));
 if (asked.has('far')) view.look.far = Number(asked.get('far'));
 if (asked.has('sun')) view.sunAngle = view.look.lon + Number(asked.get('sun'));
 if (asked.has('tab') && PANELS[asked.get('tab')]) setTab(asked.get('tab')); else panel();

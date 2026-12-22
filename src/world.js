@@ -14,13 +14,13 @@ export function random(seed) {
 
 // terrain: its price (times a plain's), its colour. A cell is 0.6 wide, on every size of planet
 export const LAND = {
-  sea: { name: 'Sea', cost: 4, color: 0x3f9fc4 },
-  sand: { name: 'Shore', cost: 1, color: 0xecd9a0 },
-  plain: { name: 'Plain', cost: 1, color: 0xa3c871 },
-  forest: { name: 'Forest', cost: 1.3, color: 0x7fae5e },
-  hill: { name: 'Hills', cost: 2, color: 0xb9b26b },
-  mountain: { name: 'Mountain', cost: 6, color: 0x9a938c },
-  snow: { name: 'Snow', cost: 1.2, color: 0xf3f6f8 },
+  sea: { name: 'Sea', cost: 4, color: 0x3fb8d4 },
+  sand: { name: 'Shore', cost: 1, color: 0xffe0a0 },
+  plain: { name: 'Plain', cost: 1, color: 0x8ed34a },
+  forest: { name: 'Forest', cost: 1.3, color: 0x62bd48 },
+  hill: { name: 'Hills', cost: 2, color: 0xb5cf52 },
+  mountain: { name: 'Mountain', cost: 6, color: 0xb9a894 },
+  snow: { name: 'Snow', cost: 1.2, color: 0xffffff },
 };
 
 export const CARGO = {
@@ -34,10 +34,16 @@ export const CARGO = {
   Steel: { icon: '🔩', rate: 4.6, color: 0x8fa5b5 },
   Oil: { icon: '🛢️', rate: 2.8, color: 0x3d4a3f },
   Fuel: { icon: '⛽', rate: 4.4, color: 0xd9484f },
+  Mail: { icon: '✉️', rate: 3.6, color: 0xff5c5c },
+  Fish: { icon: '🐟', rate: 3, color: 0x6fc3df },
+  Stone: { icon: '🧱', rate: 2.4, color: 0xc9c2b4 },
+  Bricks: { icon: '🏠', rate: 3.8, color: 0xe0764a },
+  Goods: { icon: '🎁', rate: 5.2, color: 0xb067e0 },
 };
-export const TOWN_TAKES = ['Passengers', 'Planks', 'Food', 'Steel', 'Fuel'];
+export const TOWN_TAKES = ['Passengers', 'Mail', 'Food', 'Goods', 'Bricks', 'Planks', 'Steel', 'Fuel'];
 
-// an industry: what it takes, what it makes, the terrain it stands on
+// an industry: what it takes, what it makes, the terrain it stands on. late: laid after all the others, so that a planet
+// saved before they were there keeps its own places (`old`)
 export const INDUSTRY = {
   'Logging camp': { takes: [], makes: 'Wood', on: ['forest'] },
   Sawmill: { takes: ['Wood'], makes: 'Planks', on: ['plain', 'sand'] },
@@ -48,6 +54,12 @@ export const INDUSTRY = {
   Steelworks: { takes: ['Ore', 'Coal'], makes: 'Steel', on: ['plain', 'sand'] },
   'Oil rig': { takes: [], makes: 'Oil', on: ['sea'] },
   Refinery: { takes: ['Oil'], makes: 'Fuel', on: ['sand'] },
+  'Power station': { takes: ['Coal'], makes: null, on: ['plain', 'sand'], late: true },
+  Factory: { takes: ['Planks', 'Steel'], makes: 'Goods', on: ['plain', 'sand'], late: true },
+  'Fishing ground': { takes: [], makes: 'Fish', on: ['sea'], late: true },
+  Cannery: { takes: ['Fish'], makes: 'Food', on: ['sand'], late: true },
+  Quarry: { takes: [], makes: 'Stone', on: ['hill'], late: true },
+  Brickworks: { takes: ['Stone'], makes: 'Bricks', on: ['plain', 'sand'], late: true },
 };
 
 // a smooth noise in space: a lattice's values, blended
@@ -79,7 +91,7 @@ export function around(cells, id, r) {
   return [...seen];
 }
 
-export function makeWorld(seed, size) {
+export function makeWorld(seed, size, old = false) {
   const cells = hexSphere(size), rnd = random(seed), n = cells.length;
   const high = noise(seed), wet = noise(seed + 99);
   const up = cells.map(({ center: c }) => high(c, 2.1) + high(c, 4.3) * 0.5 + high(c, 9) * 0.22);
@@ -112,10 +124,10 @@ export function makeWorld(seed, size) {
     const name = HEADS[(k * 7 + seed) % HEADS.length] + TAILS[Math.floor(rnd() * TAILS.length)];
     towns.push({ name, cell, pop: Math.round(300 + rnd() * 900) });
   }
-  for (let k = 0; k < Math.max(1, Math.round(size / 8)); k++) {
-    for (const [kind, { on }] of Object.entries(INDUSTRY)) {
+  for (const now of old ? [undefined] : [undefined, true]) for (let k = 0; k < Math.max(1, Math.round(size / 8)); k++) {
+    for (const [kind, { on }] of Object.entries(INDUSTRY).filter(([, d]) => d.late === now)) {
       // (a rig near a coast, though never on it: a ship goes round it)
-      const near = (i) => kind !== 'Oil rig' || (cells[i].nb.every((j) => land[j] === 'sea') && around(cells, i, 4).some((j) => land[j] !== 'sea'));
+      const near = (i) => !on.includes('sea') || (cells[i].nb.every((j) => land[j] === 'sea') && around(cells, i, 4).some((j) => land[j] !== 'sea'));
       const cell = site((i) => on.includes(land[i]) && near(i), 3);
       if (cell !== undefined) industries.push({ kind, cell, rate: Math.round(80 + rnd() * 60) });
     }
