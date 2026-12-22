@@ -12,6 +12,6 @@ browser (three.js, no build).
 - **Chains**: Wood → Planks, Grain → Food, Ore + Coal → Steel, Oil → Fuel, then to the towns.
 - A fare pays for the distance, less when late. A town grows with each kind of cargo it gets in the month.
 - **Raise** and **Lower**: the ground one level a click, its neighbours following when the slope gets too steep; land won
-  from the sea, canals dug. Tracks follow the ground, towns, industries and stops hold it.
+  from the sea, canals dug. **Level**: a drag out from a cell brings all around it to its height. Tracks follow the ground, towns, industries and stops hold it.
 - 8 goals, each with a bonus. No rival and no bankruptcy: money only limits what you build.
-- Turn: a drag with Look, the right button, two fingers or the arrows. Zoom: the wheel or a pinch. Tools: 1 to 9, R and L. Space: pause.
+- Turn: a drag with Look, the right button, two fingers or the arrows. Zoom: the wheel or a pinch. Tools: 1 to 9, R, L and E. Space: pause.

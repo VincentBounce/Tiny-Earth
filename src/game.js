@@ -16,7 +16,7 @@ export const TRACK = { rail: { name: 'Rail', price: 1200 }, road: { name: 'Road'
 export const LINE_COLORS = [0xe4572e, 0x2e86ab, 0xf3a712, 0x7a5195, 0x3a9d5d, 0xd1478c, 0x2a9d8f, 0x5c6bc0];
 export const REACH = 2;   // (a stop serves what stands this many cells around it)
 export const LOAN = { step: 50000, max: 400000, interest: 0.004 };
-export const DIG = { price: 2500, sea: 4, top: 12 };   // (a cell one level up or down; times so much from or to the sea; the highest)
+export const DIG = { price: 2500, sea: 4, top: 12, wide: 8 };   // (a cell one level up or down; times so much from or to the sea; the highest; Level's reach)
 const MONTH = 30, BONUS = 20000;   // (a day is a second)
 
 export const GOALS = [
@@ -161,20 +161,24 @@ export class Game {
   }
 
   /* ---- 2.4b The ground raised and lowered ----------------------------------------------------------------------- */
-  // a cell one level up (by 1) or down (by −1), and those around it that must follow, no slope steeper than STEEP: their
-  // new levels, the price, why it can not be ('' when it can). Tracks follow the ground, what is built holds it
-  dig(cell, by) {
-    const to = new Map([[cell, this.level[cell] + by]]), queue = [cell];
+  // what stands on a cell and holds its ground
+  holder(c) { return this.stationAt.get(c)?.name ?? this.industryAt.get(c)?.kind ?? this.townAt.get(c)?.name; }
+  // some cells brought to one level, and those around them that must follow, no slope steeper than STEEP: their new levels,
+  // the price, why it can not be ('' when it can). Tracks follow the ground, what is built holds it
+  dig(cells, level) {
+    const to = new Map(cells.map((c) => [c, level])), queue = [...cells];
     let price = 0, why = '';
+    // (outward, ring after ring: each cell is reached first from the nearest one that moves it)
     for (const c of queue) {
-      const l = to.get(c);
       for (const j of this.cells[c].nb) {
-        const now = to.get(j) ?? this.level[j], must = l - by * STEEP;
-        if ((must - now) * by > 0) { to.set(j, must); queue.push(j); }
+        if (to.has(j)) continue;
+        const l = Math.min(to.get(c) + STEEP, Math.max(to.get(c) - STEEP, this.level[j]));
+        if (l !== this.level[j]) { to.set(j, l); queue.push(j); }
       }
     }
+    for (const [c, l] of to) if (l === this.level[c]) to.delete(c);
     for (const [c, l] of to) {
-      const old = this.level[c], held = this.stationAt.get(c)?.name ?? this.industryAt.get(c)?.kind ?? this.townAt.get(c)?.name;
+      const old = this.level[c], held = this.holder(c);
       price += Math.abs(l - old) * DIG.price * (l < 0 || old < 0 ? DIG.sea : 1);
       if (held) why = `${held} holds the ground here`;
       else if (l < -1) why = 'Already the sea';
@@ -182,8 +186,14 @@ export class Game {
     }
     return { to, price, why };
   }
+  // the ground round a cell brought to its level, as far as another (DIG.wide cells at most); what is built there stays
+  flatten(from, far) {
+    let r = 0;
+    while (r < DIG.wide && !around(this.cells, from, r).includes(far)) r++;
+    return this.dig(around(this.cells, from, r).filter((c) => c === from || !this.holder(c)), this.level[from]);
+  }
   shape({ to, price, why }) {
-    if (why || price > this.money) return false;
+    if (why || !to.size || price > this.money) return false;
     const wet = new Set();   // (the cells gone from sea to land or back)
     for (const [c, l] of to) {
       const was = this.land[c];
