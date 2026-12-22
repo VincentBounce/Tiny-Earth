@@ -1,4 +1,4 @@
-# Publishes the app (a static site: index.html, src/, assets/, vendor/) to GitHub Pages at each push to master.
+# Publishes the app (a static site: index.html, tinycars/, assets/, vendor/) to GitHub Pages at each push to master.
 # Needs Settings → Pages → Source: GitHub Actions (not "Deploy from a branch", whose deployments collide when pushes
 # come minutes apart: a finished one kept its lock, every next one refused, 2026-11-01).
 name: Pages
