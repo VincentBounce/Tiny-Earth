@@ -6,7 +6,8 @@ Bomb Earth), `src/world.js` (terrain, towns, industries, all from the seed), `sr
 (hands, panels, clock).
 
 - A track's curve through a cell is one function, `View.bend`: the track drawn and the vehicle on it both take it.
-- The relief: a height per corner, the mean of the three cells it joins (`relief`, world.js), so the ground is one surface.
+- The relief: a height per corner, the mean of the three cells it joins (`relief`, world.js), so the ground is one surface. Levels change
+  in play (`Game.dig` what would change, `Game.shape` does it), never by more than STEEP from a cell to the next.
   `View.surface` gives its height anywhere: tracks, vehicles, houses and trees all stand on it. No model for mountains.
 - Textures are made in the shaders (`earthMaterial`, `grained`), from noise in space: no picture, no seam.
 - Houses and trees stand at a cell's corners, tracks leave by its edges: they never meet.

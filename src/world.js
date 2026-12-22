@@ -1,4 +1,4 @@
-// The world, all of it from its seed: each cell's terrain, the towns and the industries. Nothing here changes in play.
+// The world, all of it from its seed: each cell's terrain, the towns and the industries. Only the relief changes in play (Raise, Lower).
 import { hexSphere } from './hexsphere.js';
 
 // the numbers drawn from a seed (mulberry32)
@@ -120,14 +120,14 @@ export function makeWorld(seed, size) {
       if (cell !== undefined) industries.push({ kind, cell, rate: Math.round(80 + rnd() * 60) });
     }
   }
-  return { cells, land, towns, industries, ...relief(cells, land, up, sorted, taken, noise(seed + 7)) };
+  return { cells, land, towns, industries, level: levels(cells, land, up, sorted, noise(seed + 7)), flat: new Set(taken) };
 }
 
-// the relief: each cell a level, from its height's rank, a step from a cell to the next (two in the mountains). A corner's
-// height is the mean of the three cells it joins: the ground is one surface, its slopes known by construction. A town's or
-// an industry's first cell is flat (they stand 3 cells apart at least: never two at one corner)
+// the relief: each cell a level (the sea −1), from its height's rank, a step from a cell to the next (two in the
+// mountains, or from the sea): never more than STEEP
+export const STEEP = 2;
 const COAST = 0.05, STEP = 0.16;
-function relief(cells, land, up, sorted, flat, rough) {
+function levels(cells, land, up, sorted, rough) {
   const n = cells.length, rank = new Map(sorted.map((h, i) => [h, (i / n - 0.5) * 2]));
   const level = land.map((l, i) => {
     if (l === 'sea' || l === 'sand') return 0;
@@ -140,10 +140,17 @@ function relief(cells, land, up, sorted, flat, rough) {
     moved = false;
     cells.forEach(({ nb }, i) => { for (const j of nb) { const top = level[j] + (land[j] === 'mountain' ? 2 : 1); if (level[i] > top) { level[i] = top; moved = true; } } });
   }
-  const site = new Set(flat), height = (l) => COAST + l * STEP;
+  return level.map((l, i) => (land[i] === 'sea' ? -1 : l));
+}
+
+// the heights the levels give. A corner's is the mean of the three cells it joins: the ground is one surface, its slopes
+// known by construction. A town's or an industry's first cell is flat (they stand 3 cells apart at least: never two at
+// one corner)
+export function relief({ cells, land, level, flat }) {
+  const height = (l) => COAST + Math.max(0, l) * STEP;
   const tops = cells.map(({ nb }, i) => nb.map((b, k) => {
-    const three = [i, nb[(k + nb.length - 1) % nb.length], b], on = three.find((c) => site.has(c) && land[c] !== 'sea');
-    return height(on === undefined ? three.reduce((a, c) => a + level[c], 0) / 3 : level[on]);
+    const three = [i, nb[(k + nb.length - 1) % nb.length], b], on = three.find((c) => flat.has(c) && land[c] !== 'sea');
+    return height(on === undefined ? three.reduce((a, c) => a + Math.max(0, level[c]), 0) / 3 : level[on]);
   }));
   const ground = tops.map((t, i) => (land[i] === 'sea' ? 0 : t.reduce((a, h) => a + h, 0) / t.length));
   return { tops, ground };

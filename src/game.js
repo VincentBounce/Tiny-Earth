@@ -1,5 +1,5 @@
 // The rules: tracks, stops, lines, vehicles, cargo, money, towns that grow. No drawing here.
-import { makeWorld, around, LAND, CARGO, INDUSTRY, TOWN_TAKES } from './world.js';
+import { makeWorld, around, relief, STEEP, LAND, CARGO, INDUSTRY, TOWN_TAKES } from './world.js';
 
 // ============================================================================
 // PART 1 — TABLES
@@ -16,6 +16,7 @@ export const TRACK = { rail: { name: 'Rail', price: 1200 }, road: { name: 'Road'
 export const LINE_COLORS = [0xe4572e, 0x2e86ab, 0xf3a712, 0x7a5195, 0x3a9d5d, 0xd1478c, 0x2a9d8f, 0x5c6bc0];
 export const REACH = 2;   // (a stop serves what stands this many cells around it)
 export const LOAN = { step: 50000, max: 400000, interest: 0.004 };
+export const DIG = { price: 2500, sea: 4, top: 12 };   // (a cell one level up or down; times so much from or to the sea; the highest)
 const MONTH = 30, BONUS = 20000;   // (a day is a second)
 
 export const GOALS = [
@@ -41,6 +42,8 @@ export class Game {
     this.rail = new Uint8Array(n); this.road = new Uint8Array(n);
     this.stationAt = new Map();
     this.industryAt = new Map(this.industries.map((d) => [d.cell, d]));
+    this.shaped = new Set();   // (the cells raised or lowered: what a save keeps of the relief)
+    this.landVersion = 0;
     this.version = 0;   // (one more each time the map changes: the drawing follows it)
     this.onPay = this.onGoal = () => {};
     Object.assign(this, { money: 250000, loan: 100000, day: 0, clock: 0, stations: [], lines: [], vehicles: [], next: 1,
@@ -48,6 +51,7 @@ export class Game {
     for (const t of this.towns) t.cells = [t.cell];
     for (const d of this.industries) Object.assign(d, { stock: {}, out: 0, moved: 0 });
     if (saved) this.restore(saved);
+    Object.assign(this, relief(this));
     this.townAt = new Map(this.towns.flatMap((t) => t.cells.map((c) => [c, t])));
     if (!saved) for (const t of this.towns) this.growTown(t);
     for (const s of this.stations) this.look(s);
@@ -58,13 +62,15 @@ export class Game {
     const arms = (a) => [...a].flatMap((m, i) => (m ? [[i, m]] : []));
     const { seed, size, money, loan, day, stations, lines, vehicles, next, delivered, total, goals, month, last } = this;
     return { seed, size, money, loan, day, lines, next, delivered, total, goals, month, last, rail: arms(this.rail), road: arms(this.road),
+      shaped: [...this.shaped].map((c) => [c, this.level[c], this.land[c]]),
       stations: stations.map(({ id, mode, cell, name, wait }) => ({ id, mode, cell, name, wait })),
       vehicles: vehicles.map(({ id, line, at, load }) => ({ id, line, at, load })),   // (a vehicle on its way starts again from its last stop)
       towns: this.towns.map(({ pop, cells, served }) => ({ pop, cells, served })),
       industries: this.industries.map(({ rate, stock, out }) => ({ rate, stock, out })) };
   }
-  restore({ rail, road, towns, industries, vehicles, ...rest }) {
+  restore({ shaped = [], rail, road, towns, industries, vehicles, ...rest }) {
     Object.assign(this, rest);
+    for (const [c, level, land] of shaped) { this.shaped.add(c); this.level[c] = level; this.land[c] = land; }
     for (const [i, m] of rail) this.rail[i] = m;
     for (const [i, m] of road) this.road[i] = m;
     towns.forEach((t, k) => Object.assign(this.towns[k], t));
@@ -151,6 +157,46 @@ export class Game {
     for (let i = 1; i < path.length; i++) this.join(track, path[i - 1], path[i]);
     this.book('Building', -price);
     this.version++;
+    return true;
+  }
+
+  /* ---- 2.4b The ground raised and lowered ----------------------------------------------------------------------- */
+  // a cell one level up (by 1) or down (by −1), and those around it that must follow, no slope steeper than STEEP: their
+  // new levels, the price, why it can not be ('' when it can). Tracks follow the ground, what is built holds it
+  dig(cell, by) {
+    const to = new Map([[cell, this.level[cell] + by]]), queue = [cell];
+    let price = 0, why = '';
+    for (const c of queue) {
+      const l = to.get(c);
+      for (const j of this.cells[c].nb) {
+        const now = to.get(j) ?? this.level[j], must = l - by * STEEP;
+        if ((must - now) * by > 0) { to.set(j, must); queue.push(j); }
+      }
+    }
+    for (const [c, l] of to) {
+      const old = this.level[c], held = this.stationAt.get(c)?.name ?? this.industryAt.get(c)?.kind ?? this.townAt.get(c)?.name;
+      price += Math.abs(l - old) * DIG.price * (l < 0 || old < 0 ? DIG.sea : 1);
+      if (held) why = `${held} holds the ground here`;
+      else if (l < -1) why = 'Already the sea';
+      else if (l > DIG.top) why = 'No higher';
+    }
+    return { to, price, why };
+  }
+  shape({ to, price, why }) {
+    if (why || price > this.money) return false;
+    const wet = new Set();   // (the cells gone from sea to land or back)
+    for (const [c, l] of to) {
+      const was = this.land[c];
+      this.level[c] = l; this.shaped.add(c);
+      // its terrain follows its level (a mountain is never made: a track on a hill stays in the open)
+      this.land[c] = l < 0 ? 'sea' : was === 'sea' ? 'sand' : was === 'mountain' && l < 4 ? 'hill' : was === 'hill' && l < 2 ? 'plain' : was === 'sand' && l > 0 ? 'plain' : ['plain', 'forest'].includes(was) && l > 4 ? 'hill' : was;
+      if ((was === 'sea') !== (l < 0)) wet.add(c);
+    }
+    // (a ship whose way changed starts again from its last dock)
+    for (const v of this.vehicles) if (this.modeOf(v) === 'ship' && v.path?.some((c) => wet.has(c))) Object.assign(v, { path: null, rest: 1 });
+    Object.assign(this, relief(this));
+    this.book('Groundwork', -price);
+    this.landVersion++; this.version++;
     return true;
   }
 

@@ -55,14 +55,17 @@ const TOOLS = [
   ['Airport', '🛬', 'For planes, passengers only'],
   ['Line', '🔁', 'Click the stops in turn, then create the line'],
   ['Remove', '🧨', 'Click a stop or a track: nothing is paid back'],
+  ['Raise', '🔼', 'Click: the ground one level up, the sea made land', 'R'],
+  ['Lower', '🔽', 'Click: the ground one level down, a shore made sea', 'L'],
 ];
-const toolTabs = tabs($('#tools'), TOOLS.map(([value, icon, title], k) => ({ value, label: `${icon}\n${value}`, title: `${title} (${k + 1})` })), tool, setTool);
+const toolTabs = tabs($('#tools'), TOOLS.map(([value, icon, title, key], k) => ({ value, label: `${icon}\n${value}`, title: `${title} (${key ?? k + 1})` })), tool, setTool);
 function setTool(t) {
   tool = t; toolTabs.set(t); from = -1; stops = [];
   canvas.classList.toggle('build', t !== 'Look');
   if (t === 'Line') setTab('Map');
   point();
 }
+const DIGS = { Raise: 1, Lower: -1 };
 const track = () => (TRACK[tool.toLowerCase()] ? tool.toLowerCase() : null);
 
 // what the cell under the hand would do: the cells lit, the words beside the hand
@@ -88,6 +91,10 @@ function point(x, y) {
       if (!why) for (const c of [...towns.flatMap((w) => w.cells), ...industries.map((d) => d.cell)]) lit.push([c, 0xffe08a]);
       const only = MODE[mode].only, serves = [...towns.map((w) => w.name), ...(only ? [] : industries.map((d) => d.kind))];
       text = why || `${cash(MODE[mode].stopPrice)}\n${serves.length ? `Serves ${serves.join(', ')}` : 'Serves nothing here'}`;
+    } else if (DIGS[tool]) {
+      const { to, price, why } = game.dig(hover, DIGS[tool]), no = why || (price > game.money ? `${cash(price)}: not enough money` : '');
+      for (const c of to.keys()) lit.push([c, no ? 0xe4572e : 0xffffff]);
+      text = no || cash(price);
     } else if (tool === 'Line') {
       if (s) { lit.push([hover, 0xffffff]); text = s.name; }
     } else if (tool === 'Remove') {
@@ -116,6 +123,8 @@ function act(cell) {
   } else if (tool === 'Remove') {
     if (chosen && (chosen === s || chosen.stops)) chosen = null;
     game.clear(cell); sound(160, 0.1);
+  } else if (DIGS[tool]) {
+    if (game.shape(game.dig(cell, DIGS[tool]))) sound(tool === 'Raise' ? 300 : 200, 0.08);
   } else if (tool === 'Look') {
     chosen = s ?? game.townAt.get(cell) ?? game.industryAt.get(cell) ?? null;
     setTab('Map');
@@ -170,7 +179,9 @@ const down = new Set();
 addEventListener('keydown', (e) => {
   if ($('dialog').open || e.metaKey || e.ctrlKey) return;
   down.add(e.key);
-  if (TOOLS[e.key - 1]) setTool(TOOLS[e.key - 1][0]);
+  // (a digit by its place on the keyboard: the same with or without shift, on every layout)
+  const picked = TOOLS.find(([, , , key], k) => (key ? e.key.toUpperCase() === key : e.code === `Digit${k + 1}`));
+  if (picked) setTool(picked[0]);
   if (e.key === 'Escape') setTool('Look');
   if (e.key === ' ') setSpeed(speed ? 0 : 1);
 });
@@ -292,7 +303,7 @@ function menu() {
   tabs(d, [{ value: true, label: 'Day and night', title: 'The sun goes round in two minutes' }, { value: false, label: 'Always day', title: 'The side you see is always lit' }], view.turning, (v) => { view.turning = v; });
   tabs(d, [{ value: true, label: 'Sound on', title: 'A note for each fare and each work' }, { value: false, label: 'Sound off', title: 'No sound' }], loud, (v) => { loud = v; localStorage.setItem(`${SAVE}-sound`, v ? 'On' : 'Off'); });
   tabs(d, [{ value: true, label: 'Rich picture', title: 'Lights glow, every point drawn' }, { value: false, label: 'Light picture', title: 'For a slower machine: no glow, fewer points' }], view.rich, (v) => { view.rich = v; localStorage.setItem(`${SAVE}-picture`, v ? 'Rich' : 'Light'); view.resize(); });
-  el(d, 'p', 'note', 'Turn: a drag with Look, the right button, two fingers or the arrows. Zoom: the wheel or a pinch. Tools: 1 to 9. Space: pause. The game is kept in this browser.');
+  el(d, 'p', 'note', 'Turn: a drag with Look, the right button, two fingers or the arrows. Zoom: the wheel or a pinch. Tools: 1 to 9, R and L. Space: pause. The game is kept in this browser.');
   const b = el(d, 'div', 'btns');
   button(b, 'Back to the game', 'Close this menu', () => d.close());
   button(b, 'New planet', 'The game under way is lost', () => {

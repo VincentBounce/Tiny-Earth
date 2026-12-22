@@ -187,7 +187,7 @@ export class View {
   // PART 1 — A NEW PLANET
   // ============================================================================
   open(game) {
-    this.game = game; this.R = game.radius; this.version = -1;
+    this.game = game; this.R = game.radius; this.version = -1; this.landVersion = game.landVersion;
     const scene = this.scene = new THREE.Scene();
     this.pass.scene = scene;
     this.sun = new THREE.DirectionalLight(0xffe9c4, 3.6);
@@ -279,11 +279,12 @@ export class View {
     const { cells, land, tops, ground, industries } = this.game, skin = new Skin(), sea = new Skin(), cliff = new Skin(), shore = [], kinds = [], rows = [], rnd = random(11);
     const tints = land.map((l) => new THREE.Color(LAND[l].color).multiplyScalar(0.9 + rnd() * 0.16));
     // the fields round each farm, each its crop and the way of its furrows
-    this.fields = new Map(industries.filter((d) => d.kind === 'Farm').flatMap((d) => cells[d.cell].nb).filter((c) => land[c] === 'plain').map((c) => {
+    this.fields = new Map(industries.filter((d) => d.kind === 'Farm').flatMap((d) => cells[d.cell].nb).map((c) => {
       const { center, corners } = cells[c];
-      tints[c].set([0xd8b63c, 0x9dbb48, 0xc79a4a, 0x7fa53c][Math.floor(rnd() * 4)]);
-      return [c, corners[Math.floor(rnd() * 3)].clone().sub(center).normalize()];
-    }));
+      const crop = [0xd8b63c, 0x9dbb48, 0xc79a4a, 0x7fa53c][Math.floor(rnd() * 4)], way = corners[Math.floor(rnd() * 3)].clone().sub(center).normalize();
+      if (land[c] === 'plain') tints[c].set(crop);
+      return [c, way];
+    }).filter(([c]) => land[c] === 'plain'));
     // how near a coast each sea cell is: 0.75 beside one, less and less out to 0
     const near = land.map((l) => (l === 'sea' ? 0 : 1));
     for (const [from, to] of [[1, 0.75], [0.75, 0.5], [0.5, 0.25]]) cells.forEach(({ nb }, i) => { if (!near[i] && nb.some((j) => near[j] === from)) near[i] = to; });
@@ -322,14 +323,16 @@ export class View {
     keys.forEach((k, v) => { if (!sums.has(k)) sums.set(k, V()); sums.get(k).add(P.fromBufferAttribute(normal, v)); });
     keys.forEach((k, v) => normal.setXYZ(v, ...P.copy(sums.get(k)).normalize()));
     for (let v = 0; v < water.attributes.position.count; v++) water.attributes.normal.setXYZ(v, ...P.fromBufferAttribute(water.attributes.position, v).normalize());
-    this.floor = [[soil, this.earth, owner.land], [water, this.sea, owner.sea], [cliff.geometry(), this.solid]].map(([g, m, of]) => {
+    for (const old of this.layers ?? []) { old.removeFromParent(); old.geometry.dispose(); }
+    this.layers = [[soil, this.earth, owner.land], [water, this.sea, owner.sea], [cliff.geometry(), this.solid]].map(([g, m, of]) => {
       const mesh = new THREE.Mesh(g, m);
       mesh.receiveShadow = mesh.castShadow = true;
       mesh.userData.of = of;
       this.scene.add(mesh);
       return mesh;
-    }).slice(0, 2);
-    this.faces = [];   // (another planet's planes forgotten)
+    });
+    this.floor = this.layers.slice(0, 2);
+    this.faces = [];   // (the planes of the ground before, forgotten)
   }
 
   // ============================================================================
@@ -577,6 +580,7 @@ export class View {
   }
   // dt: the eye's time; played: the game's (none when paused)
   frame(dt, played) {
+    if (this.landVersion !== this.game.landVersion) { this.landVersion = this.game.landVersion; this.ground(); }
     if (this.version !== this.game.version) { this.version = this.game.version; this.drawTracks(); this.drawStill(); }
     this.drawVehicles(played);
     this.time.value += dt;
